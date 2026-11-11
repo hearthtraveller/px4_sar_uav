@@ -1,13 +1,14 @@
-# 文档索引（2026-10-26）
+# 文档索引（2026-11-10）
 
 > 本页只做导航和状态标注。历史文档保留原文，不删除；当前结论优先看这里
-> 和 [README 第 0 节](../README.md#0-现行规划2026-10-26)。
+> 和 [README](../README.md)。
 
 ## 当前状态（权威入口）
 
 | 文档 | 作用 |
 |---|---|
-| [README 第 0 节](../README.md#0-现行规划2026-10-26) | 当前优先级、已完成能力、边界 |
+| [README](../README.md) | 当前状态、快速开始、架构、安全边界 |
+| [HANDOFF.md](../HANDOFF.md) | 给后续 Agent 的详细交接（环境/命令/坑/路线） |
 | [VLM_NAV.md](VLM_NAV.md) | VLM 搜索导航架构、已验证条件、限制 |
 | [RESULTS.md](RESULTS.md) | 能力矩阵、真机证据、测试数；A* Path 节点 |
 | [DEMO.md](DEMO.md) | 当前推荐 demo/入口 + 历史步骤 |
@@ -23,19 +24,19 @@
 
 ## 当前最优先风险
 
-- **OPEN #11：固定机头 / 前向净空不覆盖航迹（PARTIAL）**。航向对齐/unknown fail-closed 已真机；
-  侧锥改 ±45° 以进入 FOV；真实有数据侧障碍仍未验。
+- **真实 VLM 目标丢失后重捕获仍未完成**；真实重捕获是当前最大未决项。
+- `local_map` 高度层/净空仍有不可靠性。
+- A* 仍只到 Path/follower/桥，offboard 未实际接管。
+- 旧场景 search/SAR 数字不能沿用；场景已重置。
 
 ## 当前已验证（摘要）
 
-- **SAR Demo v0**：代理橙色目标 3 轮搜索 8/8、无 abort；检测命中 2/3（不是人员检测）。
-- **自然语言**：Hybrid NL（起飞/搜索/扫描/悬停/降落 + 视觉目标槽）。
-- **任意物体目标槽**：中文 → Qwen 翻译 → DINO bbox/depth → standoff；真机 cone 到点约 0.4 m；
-  3 帧中位数 spread 0.01 m。
-- **通用搜索检测**：文本 prompt → `/perception/best`；单 finding、revisit 合并、目标轨迹报告。
-- **DINO**：5 帧 IoU 0.48–0.62，~170 ms；edge-aware bbox 已验证。
-- **安全**：dynamic target acquire/stale/围栏 abort；standoff 避免贴近物体。
-- **测试**：332 passed / 2 skipped（选定包）；全仓 pytest 332 passed/3 skipped；px4_offboard flake8 在沙箱权限下显式 skip。
+- **初始不可见搜索→发现→acquire→land**：orange 3/3（0.38–0.41 m）、cone 3/3（0.27–0.43 m）。
+- **静态目标 open-loop**：orange 1.89 m；cone standoff6 停在距真实目标约4.13 m，无碰撞。
+- **目标生命周期**：跳变拒绝/持续确认、丢失遥测、hold/yaw/±90°扫描、连续丢失失败返航。
+- **安全**：净空门、反盲侧移、Ground 轻接触过滤、A* 桥双授权默认关闭。
+- **A***：真实远墙 Path 34.39 m（规划层）；offboard 未接管。
+- **测试**：332 passed / 3 skipped（全仓）。
 
 ## 历史/背景文档（保留，不作为当前结论）
 

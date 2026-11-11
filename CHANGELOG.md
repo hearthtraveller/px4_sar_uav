@@ -1,3 +1,12 @@
+## [2026-11-10] Agent交接/README整体更新
+
+- 新增 HANDOFF.md：环境、启动、VLM/搜索/A*、配置坑、证据边界、后续路线；
+- README 重写为当前状态入口（332 passed/3 skipped），历史规划保留在 git/历史文档；
+- docs/INDEX 对齐当前状态并加入 HANDOFF；
+- 未改功能代码，未新飞行。
+
+---
+
 ## [2026-11-10] 修复acquire standoff自收缩
 
 - acquire刷新不再按当前距离缩小standoff；

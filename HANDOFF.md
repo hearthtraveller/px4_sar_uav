@@ -1,0 +1,616 @@
+# 项目交接文档（给后续 Agent）
+
+> 交接日期：2026-11-10
+> 项目：ROS 2 + PX4 + AirSim + VLM 的视觉搜索导航原型
+> 当前测试：**332 passed / 3 skipped**（全仓，2026-11-10 实测）
+> 当前状态：链路已停、AirSim 在原点、场景未改动、工作区干净
+
+---
+
+## 0. 先读这几件事
+
+### 0.1 用户约束
+
+- 可以在 AirSim 中任意测试，**但不要改动现有飞行环境布置**；
+- 不要用 `simSpawnObject` / `simDestroyObject` / 运行时改物体位姿来“制造成功”；
+- 目标定位只能使用相机/深度/位姿，**不能用 AirSim 物体坐标作弊**；
+- 默认不接 offboard；桥默认关闭，必须有显式授权；
+- 结果必须诚实：没有飞过的不能写成已验证。
+
+### 0.2 本项目的定位
+
+已经完成的是：
+
+```text
+自然语言/目标 prompt
+→ VLM grounding
+→ TaskSpec
+→ 搜索/发现
+→ acquire
+→ 安全 hover/land
+```
+
+尚未完成：
+
+```text
+真实 VLM 目标丢失后的稳定重捕获
+真实移动物体
+多目标选择
+A* 实际 offboard 接管
+完整 SAR 闭环
+```
+
+---
+
+## 1. 当前已验证能力
+
+### 1.1 真实 VLM 搜索→发现→接近
+
+在 AirSim + PX4 SITL 中，使用 DINO 检测、初始目标不在视野、搜索后确认：
+
+| 目标 | 成功 | 到点误差 |
+|---|---|---|
+| orange | 3/3 | 0.38–0.41 m |
+| cone | 3/3 | 0.27–0.43 m |
+
+每次都是：
+
+```text
+takeoff
+→ search
+→ target_confirmed
+→ search_acquire_start
+→ search_acquire_done
+→ hover
+→ land
+```
+
+安全：该批次无显著碰撞。
+
+### 1.2 静态目标 open-loop
+
+`acquire_require_fresh_target=false` 允许目标确认一次后按最后位置完成接近。
+
+实测：
+
+- orange：误差约 1.89 m，无碰撞；
+- cone：standoff=6 m，停在距真实 cone 约 4.13 m，**无碰撞**；
+- 修复了一个会导致 cone 碰撞的 bug：acquire 刷新时 standoff 自收缩。
+
+### 1.3 安全失败路径
+
+```text
+目标超时 → acquire_target_lost
+→ 丢弃旧目标
+→ hold / yaw / ±90° 扫描
+→ 连续丢失达到阈值
+→ search_failed_return
+→ 返航 → hover → land
+```
+
+已验证：
+
+- 永久丢失 → 失败返航；
+- 注入目标短暂消失再出现 → hold/扫描重捕获成功；
+- 真实 VLM 重捕获尚未完成。
+
+### 1.4 跳变门
+
+```text
+单帧跳变 > target_max_jump_m（默认4m）→ 拒绝
+同一新位置连续3帧且≥1.5s → 接受
+```
+
+已验证：
+
+- 5 m 跳变先拒绝；
+- 持续跳变后接受并 acquire。
+
+### 1.5 A* 与安全桥
+
+```text
+A* Path（真实远墙，34.39 m，绕 west≈8.9）
+→ follower 候选
+→ 净空复核
+→ 双授权桥
+→ offboard（未实际接管）
+```
+
+桥默认：
+
+```text
+enabled=false
+allow_flight=false
+```
+
+### 1.6 测试与安全基础设施
+
+```text
+332 passed / 3 skipped
+```
+
+已有：
+
+- Ground 轻接触不报显著碰撞；
+- 目标跳变日志节流；
+- 净空门；
+- 双授权；
+- VLM 目标 edge/clip 拒绝；
+- target loss 遥测。
+
+---
+
+## 2. 环境
+
+### 2.1 目标环境
+
+```text
+Windows 11 + UE4.27 + AirSim 1.8.1
+WSL2 Ubuntu 22.04
+ROS 2 Humble
+PX4 1.18
+Micro XRCE-DDS Agent
+```
+
+### 2.2 地址与端口
+
+```text
+AirSim RPC: 172.21.192.1:45000
+DINO:       127.0.0.1:18082
+Qwen chat:  127.0.0.1:18081/v1/chat/completions
+```
+
+Qwen 的 `/health` 有时返回空，但 POST 可用；不要仅凭 health 判定 Qwen 不可用。
+
+### 2.3 环境加载
+
+```bash
+cd /home/sol/px4_sar_uav
+source scripts/env.sh
+```
+
+---
+
+## 3. 启动 / 停止
+
+### 3.1 启动完整链路
+
+```bash
+cd /home/sol/px4_sar_uav
+source scripts/env.sh
+
+# AirSim 需已在 Windows 侧运行
+bash scripts/run_agent.sh
+bash scripts/run_px4_sitl.sh
+bash scripts/bringup_legacy.sh
+python3 scripts/flight_supervisor.py \
+  --ros-args -p timeout_s:=10.0 -p arm_grace_s:=8.0
+```
+
+### 3.2 只跑测试
+
+```bash
+cd /home/sol/px4_sar_uav
+source scripts/env.sh
+python3 -m pytest -q ros2_px4_ws/src
+```
+
+### 3.3 停止与清场
+
+优先级：
+
+1. 停止 task / detector；
+2. 停 supervisor；
+3. 停 ROS 栈；
+4. 停 PX4；
+5. 停 Agent；
+6. 将 AirSim 机位恢复原点。
+
+检查残留：
+
+```bash
+pgrep -af 'px4_sitl_default/bin/p[x]4|MicroXRCEAgent|ros2 launch.*sim_stack|airsim_camera|local_map'
+```
+
+清理残留时确认 PID 确实是本项目进程，不要误杀其他进程。
+
+---
+
+## 4. 目录与关键文件
+
+```text
+scripts/
+  env.sh                     环境变量
+  run_agent.sh               Micro XRCE-DDS Agent
+  run_px4_sitl.sh            PX4 SITL
+  bringup_legacy.sh          ROS 栈
+  flight_supervisor.py       飞行监督
+  fly_task.py                TaskSpec 执行入口
+  fly_nl.py                  自然语言 → TaskSpec/执行
+  visual_target.py           单帧目标 grounding
+  visual_target_avg.py       多帧目标
+  visual_target_verify.py    DINO/Qwen 一致性
+  qwen_target_pub.py         连续检测 → /perception/best
+  astar_preview.py           真实 occupied → A* 预览
+  vlm_tunnel.sh              本地隧道管理
+
+ros2_px4_ws/src/mission/mission/
+  task_executor.py            任务状态机/搜索/acquire/丢失/返航
+  search_acquire.py           acquire 几何
+  search_pattern.py           搜索航迹
+  task_parser.py              自然语言 → TaskSpec
+  report.py                   Markdown/JSONL 报告
+
+ros2_px4_ws/src/planner/planner/
+  astar.py                    2D A*
+  astar_planner.py            occupied → Path
+  path_follow.py              Path → 候选速度
+  astar_follower.py           Path → velocity_candidate
+  candidate_safety.py         候选净空复核
+  astar_velocity_bridge.py    候选 → offboard（默认关闭）
+  launch/astar.launch.py      A* 部署入口
+
+ros2_px4_ws/src/mapping/mapping/
+  local_map.py                局部位素图/净空
+  voxel_grid.py               体素与 clearance
+
+ros2_px4_ws/src/sensor_bridge/
+  airsim_camera.py            图像/深度/点云
+  airsim_collision.py         碰撞监视
+  collision_filter.py         Ground 轻接触过滤
+```
+
+文档：
+
+- [docs/VLM_NAV.md](docs/VLM_NAV.md) — VLM 搜索导航
+- [docs/RESULTS.md](docs/RESULTS.md) — 证据/能力矩阵
+- [docs/INDEX.md](docs/INDEX.md) — 文档索引
+- [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) — 未决项
+- [CHANGELOG.md](CHANGELOG.md) — 变更历史
+
+---
+
+## 5. VLM 目标链路
+
+### 5.1 单帧目标
+
+```bash
+python3 scripts/visual_target.py \
+  --target-prompt "orange ball" \
+  --backend dino \
+  --standoff-m 3 \
+  --geofence-m 50 \
+  --out /tmp/target.json
+```
+
+中文：
+
+```bash
+python3 scripts/visual_target.py \
+  --target-prompt "橙色球" \
+  --translate-target \
+  --backend dino
+```
+
+### 5.2 DINO/Qwen 一致性
+
+```bash
+python3 scripts/visual_target_verify.py \
+  --target-prompt "orange ball" \
+  --primary dino --verify qwen \
+  --samples 2 \
+  --standoff-m 3 \
+  --geofence-m 50
+```
+
+### 5.3 目标检测器
+
+```bash
+python3 scripts/qwen_target_pub.py --ros-args \
+  -p topic:=/perception/best \
+  -p target_prompt:="orange ball" \
+  -p backend:=dino \
+  -p dino_url:=http://127.0.0.1:18082/detect \
+  -p reject_clipped_bbox:=true \
+  -p instruction:="find orange ball"
+```
+
+重要参数：
+
+- `reject_clipped_bbox`：拒绝贴边 bbox；
+- `dino_box_threshold`：默认0.5；cone 可能需要0.4；
+- `min_confidence`：默认0.5；cone 可能需要0.3；
+- `bbox_area_tolerance`：默认0.6；放宽并没有解决真实重捕获；
+- `lock_radius_m`：检测器自身的目标锁定半径。
+
+---
+
+## 6. 搜索 FSM
+
+### 6.1 TaskSpec 关键结构
+
+```json
+{
+  "version": 1,
+  "altitude_m": 3.0,
+  "max_speed_mps": 0.4,
+  "max_duration_s": 180.0,
+  "geofence_radius_m": 50.0,
+  "coordinate_frame": "relative",
+  "steps": [
+    {"type": "takeoff", "params": {"altitude_m": 3.0}},
+    {
+      "type": "search",
+      "params": {
+        "shape": "rectangle",
+        "center_east_m": 8.0,
+        "center_north_m": 8.0,
+        "width_m": 4.0,
+        "height_m": 4.0,
+        "spacing_m": 2.0,
+        "angle_deg": 45.0,
+        "dwell_s": 2.0,
+        "acquire_target": true,
+        "acquire_standoff_m": 4.0,
+        "acquire_require_fresh_target": false,
+        "allow_forward_only_unknown": true,
+        "on_failure": "return_home",
+        "target": {"kind": "any", "label": "orange"}
+      }
+    },
+    {"type": "hover", "params": {"seconds": 3.0}},
+    {"type": "land", "params": {}}
+  ]
+}
+```
+
+**非常关键的坑：**
+
+`acquire_standoff_m` / `acquire_require_fresh_target` 必须放在 **search step**。
+如果误放到 hover step，不会生效，而且之前会因此得出错误结论。
+
+### 6.2 搜索/接近参数
+
+| 参数 | 作用 |
+|---|---|
+| `dwell_s` | 每个航点停多久 |
+| `acquire_target` | 发现目标后停止搜索并接近 |
+| `acquire_standoff_m` | 接近目标保持距离 |
+| `acquire_require_fresh_target` | true=动态/持续检测；false=静态 open-loop |
+| `allow_forward_only_unknown` | 侧向未知时只前向；默认需要显式开启 |
+| `on_failure` | `return_home` |
+
+### 6.3 状态机
+
+```text
+SEARCH
+  ├─ 检测确认 → acquire
+  ├─ 搜索完成无目标 → on_failure=return_home
+  └─ 净空/越界 → abort/land
+
+ACQUIRE
+  ├─ 持续 fresh (true) → 目标丢失超时
+  ├─ 静态模式 (false) → 按最后目标完成
+  ├─ 目标丢失 → hold/yaw/scan
+  └─ 连续丢失 → search_failed_return
+
+RETURN
+  → 对准起飞点
+  → 只走前向
+  → 前向被挡则安全落地
+```
+
+### 6.4 已知参数行为
+
+- `target_max_jump_m=4.0`：单帧跳变拒绝；
+- 同一新位置连续3帧、1.5s → 接受；
+- `search_reacquire_scan_deg=90`：丢失扫描 ±90°；
+- `search_reacquire_scan_total_s=18`；
+- `acquire_pause_interval_s=0`：默认关闭周期停顿（已证明无效）；
+- `return_grace_s=30`：失败返航独立宽限。
+
+---
+
+## 7. 静态 vs 动态目标
+
+### 静态
+
+```text
+acquire_require_fresh_target=false
+```
+
+- 只需确认一次；
+- 检测器短暂中断不会 abort；
+- 目标真实移动时会飞向旧位置；
+- 必须保证 standoff + 安全距离。
+
+### 动态
+
+```text
+acquire_require_fresh_target=true（默认）
+```
+
+- 目标位置必须持续更新；
+- 丢失后 hold/scan/失败返航；
+- 目前真实 VLM 重捕获仍未完成。
+
+### acquire 的重要 bug 修复
+
+之前 acquire 刷新时使用：
+
+```text
+standoff = min(requested, 0.5 * 当前距离)
+```
+
+越接近目标，standoff 越小，最终会贴到目标；cone 曾因此发生真实碰撞。
+现在刷新使用**固定 standoff**，不要改回去。
+
+---
+
+## 8. A* 与 offboard 链路
+
+### 8.1 生成路径
+
+```bash
+ros2 run planner astar_planner --ros-args \
+  -p goal_task_file:=/tmp/task.json \
+  -p plan_rate_hz:=1.0
+```
+
+或预览：
+
+```bash
+python3 scripts/astar_preview.py \
+  --goal-task /tmp/task.json \
+  --max-radius-m 30
+```
+
+### 8.2 安全链
+
+```text
+Path
+→ path_follow
+→ follower velocity_candidate
+→ candidate_safety 净空复核
+→ velocity_bridge
+   enabled + allow_flight + armed + offboard + fresh + speed + duration
+```
+
+### 8.3 当前状态
+
+- A* 能规划真实远墙路径；
+- follower 能输出候选；
+- 桥默认关闭；
+- **没有实际完成 offboard 接管**；
+- 不要让桥默认打开；
+- 不要用 `allow_flight=true` 做未授权飞行。
+
+---
+
+## 9. 已知问题与坑
+
+### 9.1 进程/环境
+
+- PX4 可能说 “server already running”；先停残留，不要直接重复启动；
+- AirSim/MicroXRCEAgent/ROS 栈可能残留；
+- `timeout` 杀死 rclpy 节点会打 `ExternalShutdownException`，不是逻辑崩溃；
+- launch 参数是 double：写 `30.0`，不要写 `30`。
+
+### 9.2 相机/地图
+
+- 设置 AirSim 机位后要等约 1.2 s，否则可能读到旧帧；
+- `/airsim_camera` 是前视；下视是 `/airsim_camera_down`；
+- local_map 高度层/净空仍有不可靠性；
+- 远处墙在默认 extent 之外，需要扩展 `extent/cone_max/max_depth`；
+- Ground 轻接触已从显著碰撞中过滤，但真实物体碰撞仍会报。
+
+### 9.3 检测
+
+- DINO 对 cone 分数可能只有0.49，默认0.5阈值会 no boxes；
+- cone 可能需要 `dino_box_threshold=0.4, min_confidence=0.3`；
+- 贴边 bbox 必须拒绝，否则会带来米级位置误差；
+- 真实 VLM 在接近过程中会二次丢失，放宽 clip/area/standoff/扫描角度都没有解决；
+- 不要继续用参数试错冒充修复。
+
+### 9.4 任务配置
+
+- 参数必须放在正确的 step；
+- `acquire_require_fresh_target=false` 只适合静态；
+- `search_failed_return` 和 `max_duration` 是不同层；
+- 失败返航使用独立宽限，否则会被全局时限截断。
+
+---
+
+## 10. 测试与证据
+
+```bash
+python3 -m pytest -q ros2_px4_ws/src
+```
+
+当前：
+
+```text
+332 passed / 3 skipped
+```
+
+当前可引用的飞行证据：
+
+- orange 初始不可见搜索 3/3，0.38–0.41 m；
+- cone 初始不可见搜索 3/3，0.27–0.43 m；
+- 静态 orange 1.89 m，无碰撞；
+- 静态 cone standoff6，距真实目标4.13 m，无碰撞；
+- 注入目标短暂丢失重捕获成功；
+- 注入连续丢失失败返航；
+- 跳变拒绝/确认实测；
+- A* 远墙 Path 34.39 m（规划层）。
+
+不要引用：
+
+- 真实 VLM 重捕获成功（尚未完成）；
+- A* offboard 接管成功（尚未完成）；
+- 真实移动物体成功（尚未完成）；
+- 旧场景绿/红立方体或旧 SAR 数字（场景已变化）。
+
+---
+
+## 11. 后续开发的推荐顺序
+
+### P0：真实目标丢失后的稳定恢复
+
+- 接近时持续朝目标转向；
+- 丢失时回到最后可见位置；
+- 目标重新确认前不恢复前进；
+- 仅在多帧位置一致后恢复 acquire。
+
+### P1：统一静态/动态策略
+
+- 静态：固定 standoff + 最小安全距离；
+- 动态：必须 fresh；
+- 明确任务参数默认值和切换条件；
+- 不要把 open-loop 当通用策略。
+
+### P2：A* 执行链
+
+- 碰撞监视接入 abort；
+- follower/净空门/桥联调；
+- 显式 allow_flight 下做短程低速 SITL；
+- 桥保持默认关闭。
+
+### P3：搜索/SAR
+
+- 场景重置后重新基线；
+- 搜索路径覆盖目标；
+- scan/detection/report；
+- SAR 多轮统计。
+
+### P4：多目标/动态物体
+
+- 多目标选择；
+- 真实移动目标；
+- 人员检测（后置）。
+
+---
+
+## 12. 推荐的新 Agent 首日动作
+
+1. 读本文件、[docs/VLM_NAV.md](docs/VLM_NAV.md)、[docs/RESULTS.md](docs/RESULTS.md)；
+2. 跑全仓测试；
+3. 不启动飞行，先确认 AirSim、PX4、ROS、VLM 服务；
+4. 用 target-only 验证 DINO/Qwen；
+5. 不要立即接 offboard；
+6. 不要改场景布局；
+7. 不要用物体坐标做目标定位；
+8. 任何新飞行先写清安全边界和验收条件。
+
+---
+
+## 13. 当前收尾状态
+
+```text
+工作区：干净
+链路：已停
+AirSim：运行中，原点已恢复
+场景：未改动
+UE4：未修改
+测试：332 passed / 3 skipped
+```
