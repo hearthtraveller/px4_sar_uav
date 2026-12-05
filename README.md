@@ -13,10 +13,20 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 → PX4
 ```
 
-> **当前状态（2026-11-10）**
-> 全仓测试：**332 passed / 3 skipped**
-> 真实飞行：orange / cone 初始不可见搜索→发现→acquire→land 各 **3/3**
-> 未完成：真实 VLM 重捕获、真实移动物体、多目标、A* offboard 接管
+> **当前状态（2026-12-04）**
+> 全仓测试：**372 passed / 2 skipped**
+> 检测链路已 ROS 化：`perception/victim_detector(detector=dino)` 只订阅
+> `/airsim_camera/*` 与 PX4 状态，**不再直连 AirSim**；新增 bbox 合理性门、
+> `/perception/best` 仅发本帧更新目标、`/perception/health`、起飞前 EKF 量级门。
+> 真实飞行：orange / cone 初始不可见搜索→发现→acquire→land 各 **3/3**（旧检测链路证据）
+> 2026-12-05 新检测链路稳定性：**cone 3/3 + orange 3/3 = 6/6**；
+> 最终链路 = 原子 image/depth + RELIABLE QoS + 相机同 stamp 位姿 +
+> Qwen 语义复核 + 颜色掩码深度 + 静态跳变拒绝 + track TTL 4；
+> 全部无 lost/abort/碰撞，acquire 段 best 连续。
+> 故障注入（acquire 中停检测器）**8 s** 报 `acquire_target_lost`；
+> 重捕获扫描失败后 `search_failed_return(reacquire_timeout)`。
+> 同场景/同点位 6/6，不外推为全场景稳定。
+> 未完成：真实移动物体、多目标、A* offboard 接管
 > 场景未改动，A* 桥默认关闭。
 
 详细交接：[HANDOFF.md](HANDOFF.md)
@@ -80,7 +90,11 @@ acquire_require_fresh_target=false
 
 - 目标永久丢失 → 失败返航；
 - 注入目标短暂消失后重现 → 重捕获成功；
-- 真实 VLM 重捕获仍未完成。
+- 2026-12-05：acquire 中停检测器 → **8 s** 后 `acquire_target_lost`，
+  旧目标不再伪装 fresh；重捕获扫描失败 →
+  `search_failed_return(reacquire_timeout)` → 返航/落地（75.6 s，无 abort/碰撞）；
+- 新检测链路下的 fresh acquire 已飞通（cone/orange 各 1 次），
+  但“真实丢失→重捕获→继续接近”的完整闭环仍未验证。
 
 ### 1.4 跳变门
 
@@ -202,7 +216,16 @@ source scripts/env.sh
 python3 -m pytest -q ros2_px4_ws/src
 ```
 
-### 4.5 停止
+### 4.5 稳定性回归（可选）
+
+```bash
+# 每个目标 3 次；自动复位 AirSim/PX4、重启栈/检测器、保存报告与 health
+scripts/run_stability.sh cone 3
+scripts/run_stability.sh orange 3
+python3 scripts/analyze_stability.py logs/stability/<target>_<stamp>
+```
+
+### 4.6 停止
 
 先停 task/detector，再停 supervisor、ROS 栈、PX4、Agent，最后恢复 AirSim 原点。
 
@@ -247,25 +270,36 @@ python3 scripts/visual_target_verify.py \
   --geofence-m 50
 ```
 
-### 5.3 连续检测器
+### 5.3 连续检测器（2026-12-04 起推荐）
+
+ROS 原生路径，只订阅相机/深度/PX4，不直连 AirSim：
 
 ```bash
-python3 scripts/qwen_target_pub.py --ros-args \
-  -p topic:=/perception/best \
-  -p target_prompt:="orange ball" \
-  -p backend:=dino \
-  -p dino_url:=http://127.0.0.1:18082/detect \
-  -p reject_clipped_bbox:=true \
-  -p instruction:="find orange ball"
+# 参数：prompt [min_score] [box_threshold]
+scripts/run_dino_detector.sh "orange ball"
+scripts/run_dino_detector.sh "cone" 0.4 0.4
+
+# 观测
+ros2 topic echo /perception/health --full-length
+ros2 topic echo /perception/detections --full-length
+ros2 topic echo /perception/best --full-length
 ```
 
-cone 可能需要：
+或由 bringup 启动：
 
-```text
-dino_box_threshold=0.4
-min_confidence=0.3
-require_orange=false
+```bash
+bash scripts/bringup_legacy.sh with_detector:=true \
+  detector_backend:=dino detector_target_prompt:="orange ball"
 ```
+
+输出语义：
+
+- `/perception/detections`：每帧原始检测 + 被几何门拒绝的原因；
+- `/perception/best`：**只发本帧刚更新的 confirmed track**，header.stamp 为图像时刻；
+- `/perception/health`：帧龄、最近检测龄、拒绝计数、DINO 延迟。
+
+旧脚本 `scripts/qwen_target_pub.py` 仍保留给 Qwen/dynamic 路径；它自己直连 AirSim，
+不再作为 DINO 搜索的主路径。cone 的 DINO 阈值可显式传 `0.4`。
 
 ### 5.4 执行 TaskSpec
 
@@ -322,6 +356,7 @@ A* 桥默认关闭；不要默认接 offboard。
         "acquire_require_fresh_target": false,
         "allow_forward_only_unknown": true,
         "on_failure": "return_home",
+        "reacquire_fail_return": true,
         "target": {"kind": "any", "label": "orange"}
       }
     },
@@ -372,7 +407,9 @@ HANDOFF.md                    给后续 Agent 的详细交接
 ## 9. 当前限制（重要）
 
 ```text
-真实 VLM 目标丢失后重捕获：未完成
+真实 VLM 目标丢失后重捕获：新链路 cone 3/3、orange 3/3
+                          （同场景/同点位）；“丢失→重捕获→继续接近”
+                          完整闭环仍未验证
 真实移动物体：未测试
 多目标选择：未实现
 A* offboard 实际接管：未完成

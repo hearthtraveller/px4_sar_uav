@@ -1,5 +1,16 @@
 # 结果与证据（当前状态 2026-10-26；历史记录保留）
 
+> **2026-12-05 更新**：检测链路已改为 ROS 原生 `victim_detector(dino)`，
+> 墙面大框/贴边目标被拒、旧目标不再重发；起飞前增加 EKF 位置量级门。
+> 2026-12-05 最终稳定性：**cone 3/3 + orange 3/3（6/6）**，同场景/同点位；
+> acquire 中停检测器 **8 s** 后报 `acquire_target_lost`；重捕获扫描失败后
+> `search_failed_return(reacquire_timeout)`；全部无 lost/abort/碰撞。
+> P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth、
+> 相机同 stamp 位姿、RELIABLE QoS、track TTL 4；
+> 最终 **cone 3/3 + orange 3/3**（同场景/同点位），无 lost/abort/碰撞。
+> 全仓 **372 passed / 2 skipped**。
+> 详见 [VERIFICATION_20261205.md](VERIFICATION_20261205.md)。
+
 > 这份文档只回答一个问题：**哪些能力是真的跑过的，证据在哪里，哪些还没有。**
 > 规划与架构见 [README.md](../README.md)，逐条变更见 [CHANGELOG.md](../CHANGELOG.md)，
 > 与服务器侧（LightNav-0）的往来定案见 [docs/agent_comm/](agent_comm/README.md)。

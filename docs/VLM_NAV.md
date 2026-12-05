@@ -140,12 +140,27 @@ orange 检测器中断后
 
 ```text
 真实移动物体：尚未测试
-真实 VLM 目标丢失后重捕获：未完成
+真实 VLM 目标丢失后重捕获：2026-12-04 检测链路已 ROS 化（无 AirSim RPC
+                          阻塞、无旧目标重发），但新链路尚未复飞
 多目标选择：未实现
 动态遮挡/复杂场景：未系统测试
 local_map 高度/净空：仍有不可靠性
 A* 执行/offboard：默认关闭
 ```
+
+2026-12-04 检测链路变化见 [PLAN_P0_PERCEPTION.md](PLAN_P0_PERCEPTION.md)：
+`victim_detector(detector=dino)` 只订阅 `/airsim_camera/*` 与 PX4 状态；
+`/perception/best` 只发本帧更新的 confirmed track；新增 `/perception/health`
+和 bbox 面积/长宽比/贴边门。
+
+2026-12-05 实飞验证见 [VERIFICATION_20261205.md](VERIFICATION_20261205.md)：
+cone fresh acquire 1/1（Qwen 复核通过）；orange 旧链路 1/1；acquire 中停
+检测器 8 s 后 `acquire_target_lost`；重捕获扫描失败后
+`search_failed_return(reacquire_timeout)` 并安全返航。
+
+P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机同 stamp
+位姿 + RELIABLE QoS + TTL 4；最终 **cone 3/3 + orange 3/3**（同场景/同点位），
+无 lost/abort/碰撞。不能外推为全场景稳定。
 
 ## 5. 测试口径
 

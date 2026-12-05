@@ -1,3 +1,99 @@
+## [2026-12-05] 相机位姿同 stamp + 稳定性 6/6
+
+- `airsim_camera` 新增 `~/pose`（PoseStamped），与 image/depth **同 stamp**；
+  检测器按 stamp 配对相机位姿并反投影，修复“用处理时刻的滞后航向”导致的
+  目标距离稳定、方位两簇跳变（orange/cone 稳定性失败的主因）；
+- 检测器 `clip_min_area_ratio=0.05`：只拒绝“小且贴边”的框，
+  近距大目标贴边不再误杀；
+- 失败返航期间跳过 search step-timeout，避免 43 m 外返航被 198 s 截断；
+- 稳定性运行器 `scripts/run_stability.sh`（PX4 z 最多 5 次重试、
+  `fly_task --timeout 420`）与分析器 `scripts/analyze_stability.py`；
+  任务样例 `examples/tasks/fresh_acquire_{cone,orange}.json`；
+- **稳定性：cone 3/3、orange 3/3（6/6）**，同场景/同点位，
+  全部无 lost/abort/碰撞，Qwen 复核通过，pair_drops=0；
+- 全仓 **372 passed / 2 skipped**。
+
+---
+
+## [2026-12-05] 原子 image/depth + RELIABLE QoS + TTL4：orange acquire 成功
+
+- `airsim_camera`：需要深度时若本帧深度缺失/不完整，跳过整帧；
+  image/depth 同 stamp、同频，避免下游配对丢帧；
+- `victim_detector`：image/depth 改 RELIABLE 订阅（相机发布端是 RELIABLE，
+  大 depth 消息在 BEST_EFFORT 下会被丢）；`track_ttl_s` 2→4 s；
+- orange fresh acquire **成功**：`report_20261205-160256-543`，
+  首次目标 (34.5,26.6)，`search_acquire_done` 117.85 s，standoff 6.1 m，
+  Qwen 复核 3/3，无 lost/abort/碰撞；acquire 段 best 最大间隔 <1 s；
+- 新链路 cone 1/1、orange 1/1（样本仍小，不宣称稳定）；
+- 单测 **370 passed / 2 skipped**。
+
+---
+
+## [2026-12-05] P0.1 Qwen 语义复核 + P0.2 颜色掩码深度/同帧配对
+
+- `perception/qwen_verify.py`：DINO 新 track 首次确认时裁 bbox 问 Qwen3-VL；
+  墙面/蓝色块假目标被拒，真实 cone/orange 复核通过；
+- `perception/depth_mask.py`：bbox 内 HSV 颜色掩码像素的深度中位数+质心；
+  orange 远距首次目标从约 27 m 修正到约 43 m（world≈35,27）；
+- `victim_detector`：image/depth 同 stamp 配对，避免移动相机用旧深度；
+  近距几何门放宽（面积 0.5 / 长宽比 2.5），近距目标不再被 0.25 误杀；
+- 失败返航预算按距离/速度计算，43 m 外丢失后 93.4 s 完成返航，不再 max_duration；
+- 单测 **370 passed / 2 skipped**；
+- 仍未解决：`/airsim_camera/image` ~2.2 Hz vs `/depth` ~0.97 Hz，
+  paired frame ~1 Hz + Qwen 1.2 s 阻塞导致 track 碎裂；orange acquire
+  最新一轮仍未完成。下一步做 image+depth 原子同步/TTL 调整。
+
+---
+
+## [2026-12-05] 重捕获失败→直接返航 + search 日志节流
+
+- `search` 丢失后的 ±90° 重捕获扫描结束仍无目标时，若
+  `on_failure=return_home`，直接 `search_failed_return(reacquire_timeout)`，
+  不再飞剩余搜索航点到 `max_duration`；可用
+  `reacquire_fail_return=false` 恢复旧行为；
+- `should_return_after_reacquire` 纯函数 + 单测；
+- `search_forward_only` 报告节流到 1 Hz，`forward_m=inf` 写 `null`，
+  避免故障路径报告刷屏（首轮 1.4 MB）；
+- 故障注入复飞：`report_20261205-150921-938`，
+  lost 8.0 s → reacquire_timeout 45.05 s → done 75.55 s，无 abort/碰撞；
+- 全仓 **349 passed / 2 skipped**。
+
+---
+
+## [2026-12-05] P0 检测链路实飞验证
+
+- cone fresh acquire：`report_20261205-145252-486`，确认→acquire→done，
+  standoff 6.0，无 lost/abort/碰撞；
+- orange fresh acquire：`report_20261205-145628-082`，acquire done，
+  无 lost/abort/碰撞；yaw 阶段有一次假目标，step 重置后恢复；
+- 故障注入：acquire 中 kill 检测器，**8.02 s** 后 `acquire_target_lost`，
+  旧目标不再伪装 fresh；随后安全落地，无碰撞；
+- 起飞前位置量级门实测拦截 PX4 z 漂移（z=-77.7/-94.8）；恢复方法：
+  停 PX4 后不要再 AirSim reset，直接重启 PX4；
+- 检测器 health 最大间隔 0.67 s；acquire 段 best 最大间隔 <3 s；
+- 新增证据页 `docs/VERIFICATION_20261205.md`；
+- 未改功能代码；样本 1/1/1，不能宣称稳定。
+
+---
+
+## [2026-12-04] 检测链路 ROS 化 + 目标合理性门 + 起飞前状态门
+
+- `victim_detector` 新增 `dino` backend：订阅 `/airsim_camera/image|depth|camera_info`
+  与 PX4 状态，不再直连 AirSim；DINO HTTP 超时 2 s；
+- 新增 bbox 几何门：贴边、绝对面积比（默认 0.25）、长宽比；
+  墙面整帧误检（bbox 占画面约 44–57%）被拒绝；
+- `/perception/best` 只发布“本帧刚更新”的 confirmed track，header.stamp=图像时刻；
+  新增 `/perception/health`（帧龄/最近检测龄/拒绝计数/DINO 延迟）；
+  停止发布后不再重发旧目标；
+- 起飞前健康检查新增位置量级/EKF 误差门（水平/高度/eph/epv），
+  拦截 2026-12-04 实测的 `[336,-188,-1080]` 类发散；
+- 12-04 地测（未 arm）：cone 墙面大框/orange 贴边均被拒；合成 orange 接受，
+  `best_meta.age_s=0.0`；停发后 best 消失、health=`camera_stale`；
+- 修复 `px4_offboard/setup.py` tab 缩进导致的 flake8 失败；
+- 全仓 **348 passed / 2 skipped**；未复飞。
+
+---
+
 ## [2026-11-10] Agent交接/README整体更新
 
 - 新增 HANDOFF.md：环境、启动、VLM/搜索/A*、配置坑、证据边界、后续路线；

@@ -10,6 +10,8 @@
 | [README](../README.md) | 当前状态、快速开始、架构、安全边界 |
 | [HANDOFF.md](../HANDOFF.md) | 给后续 Agent 的详细交接（环境/命令/坑/路线） |
 | [VLM_NAV.md](VLM_NAV.md) | VLM 搜索导航架构、已验证条件、限制 |
+| [PLAN_P0_PERCEPTION.md](PLAN_P0_PERCEPTION.md) | 2026-12-04 P0：检测链路 ROS 化、合理性门、起飞前状态门 |
+| [VERIFICATION_20261205.md](VERIFICATION_20261205.md) | 2026-12-05 P0 实飞验证：cone/orange fresh acquire、故障注入、z 漂移 |
 | [RESULTS.md](RESULTS.md) | 能力矩阵、真机证据、测试数；A* Path 节点 |
 | [DEMO.md](DEMO.md) | 当前推荐 demo/入口 + 历史步骤 |
 | [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | 未决/已拍板/已关闭 |
@@ -24,7 +26,10 @@
 
 ## 当前最优先风险
 
-- **真实 VLM 目标丢失后重捕获仍未完成**；真实重捕获是当前最大未决项。
+- **真实 VLM 目标丢失后重捕获**：检测链路已 ROS 原生，Qwen 语义复核 +
+  颜色掩码深度 + 原子 image/depth + RELIABLE QoS + TTL 4 已实现；
+  **新链路 cone 3/3、orange 3/3（同场景/同点位，6/6）**，全部无 lost/abort/碰撞。
+  真实“丢失→重捕获→继续接近”闭环仍未验证；下一步真实移动目标。
 - `local_map` 高度层/净空仍有不可靠性。
 - A* 仍只到 Path/follower/桥，offboard 未实际接管。
 - 旧场景 search/SAR 数字不能沿用；场景已重置。
@@ -36,7 +41,15 @@
 - **目标生命周期**：跳变拒绝/持续确认、丢失遥测、hold/yaw/±90°扫描、连续丢失失败返航。
 - **安全**：净空门、反盲侧移、Ground 轻接触过滤、A* 桥双授权默认关闭。
 - **A***：真实远墙 Path 34.39 m（规划层）；offboard 未接管。
-- **测试**：332 passed / 3 skipped（全仓）。
+- **检测链路（2026-12-04，地面）**：`victim_detector(dino)` 订阅相机/深度/PX4，
+  墙面大框与贴边目标被拒；合成目标接受，`best_meta.age_s=0`；停发后不重发。
+- **起飞前状态门**：位置量级/EKF 误差门已加，实测拦截 PX4 z 漂移（-77.7/-94.8）。
+- **2026-12-05 实飞**：cone fresh acquire 1/1（Qwen 通过）；orange 旧链路 1/1；
+  故障注入 8 s 报 `acquire_target_lost`；扫描失败后
+  `search_failed_return(reacquire_timeout)`；无碰撞。
+- **P0.1/P0.2**：Qwen 语义复核、颜色掩码深度、原子 image/depth +
+  相机同 stamp 位姿 + RELIABLE QoS + TTL 4；cone 3/3、orange 3/3 稳定回归。
+- **测试**：372 passed / 2 skipped（全仓）。
 
 ## 历史/背景文档（保留，不作为当前结论）
 

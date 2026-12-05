@@ -1,8 +1,8 @@
 # 项目交接文档（给后续 Agent）
 
-> 交接日期：2026-11-10
+> 交接日期：2026-11-10（2026-12-04 追加检测链路更新）
 > 项目：ROS 2 + PX4 + AirSim + VLM 的视觉搜索导航原型
-> 当前测试：**332 passed / 3 skipped**（全仓，2026-11-10 实测）
+> 当前测试：**372 passed / 2 skipped**（全仓，2026-12-05 实测）
 > 当前状态：链路已停、AirSim 在原点、场景未改动、工作区干净
 
 ---
@@ -17,7 +17,41 @@
 - 默认不接 offboard；桥默认关闭，必须有显式授权；
 - 结果必须诚实：没有飞过的不能写成已验证。
 
-### 0.2 本项目的定位
+### 0.2 2026-12-04 检测链路更新
+
+DINO 检测主路径改为 ROS 原生节点（不再用 `qwen_target_pub.py` 直连 AirSim）：
+
+```bash
+scripts/run_dino_detector.sh "orange ball"
+# 或
+bash scripts/bringup_legacy.sh with_detector:=true \
+  detector_backend:=dino detector_target_prompt:="orange ball"
+```
+
+- 订阅 `/airsim_camera/image|depth|camera_info` + PX4 状态；
+- `/perception/best` 只发本帧更新的 confirmed track，header.stamp=图像时刻；
+- `/perception/health` 看帧龄/最近检测龄/拒绝原因；
+- 新增 bbox 面积比（默认 0.25）/长宽比/贴边门；
+- 起飞前健康检查新增位置量级/EKF 误差门；
+- 2026-12-05 实飞：cone fresh acquire 1/1（Qwen 复核通过）；orange 旧链路 1/1；
+  故障注入（acquire 中停检测器）8 s 后 `acquire_target_lost`，旧目标不再伪装 fresh；
+  重捕获扫描失败后 `search_failed_return(reacquire_timeout)`；无碰撞。
+- **最终稳定性**：cone **3/3**、orange **3/3**（同场景/同点位，6/6），
+  全部无 lost/abort/碰撞，acquire 段 best 连续。
+- 关键修复：原子 image/depth（深度缺失跳帧）+ RELIABLE QoS +
+  **相机同 stamp 位姿**（避免 Qwen 阻塞时用滞后航向，导致方位两簇跳变）+
+  近距大 bbox 贴边放行 + 静态跳变拒绝 + 返航 step-timeout 修复。
+- 运行器：`scripts/run_stability.sh <cone|orange> 3`；
+  分析：`python3 scripts/analyze_stability.py logs/stability/<dir>`。
+- 下一步：真实丢失→重捕获闭环；真实移动目标/多目标；A* offboard。
+- **样本量 1/1/1，不能宣称稳定**；真实丢失→重捕获→继续接近的闭环仍未验证。
+- **AirSim z 漂移坑**：停 PX4 后若调用 AirSim `reset()`，再启动 PX4 可能出现
+  `z=-77/-95`（x/y/ep 正常）。新的 `local_position_sane` 会拒绝起飞；
+  恢复方法是**停 PX4 后不要再 reset，直接重启 PX4**，z 回到 ~0。
+- 详见 [docs/PLAN_P0_PERCEPTION.md](docs/PLAN_P0_PERCEPTION.md)、
+  [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md)。
+
+### 0.3 本项目的定位
 
 已经完成的是：
 
