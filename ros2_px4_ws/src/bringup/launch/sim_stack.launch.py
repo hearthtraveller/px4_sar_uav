@@ -33,6 +33,10 @@ def generate_launch_description():
         DeclareLaunchArgument('with_explorer', default_value='false'),
         DeclareLaunchArgument('with_detector', default_value='false'),
         DeclareLaunchArgument('detector_backend', default_value='color'),
+        DeclareLaunchArgument('detector_target_prompt', default_value=''),
+        DeclareLaunchArgument(
+            'detector_dino_url', default_value='http://127.0.0.1:18082/detect'),
+        DeclareLaunchArgument('detector_verify_backend', default_value='none'),
         DeclareLaunchArgument('with_arbiter', default_value='true'),
         DeclareLaunchArgument('with_coverage', default_value='true'),
         DeclareLaunchArgument('with_down_camera', default_value='true'),
@@ -126,8 +130,14 @@ def generate_launch_description():
              name='victim_detector', output='screen',
              parameters=[{
                  'detector': LaunchConfiguration('detector_backend'),
+                 'target_prompt': LaunchConfiguration('detector_target_prompt'),
+                 'dino_url': LaunchConfiguration('detector_dino_url'),
+                 'verify_backend': LaunchConfiguration('detector_verify_backend'),
                  # 统一到全局话题：执行器默认订阅 /perception/best
                  'best_topic': '/perception/best',
+                 'detections_topic': '/perception/detections',
+                 'tracks_topic': '/perception/tracks',
+                 'health_topic': '/perception/health',
              }],
              additional_env={'PYTHONNOUSERSITE': '1'},
              condition=IfCondition(LaunchConfiguration('with_detector'))),

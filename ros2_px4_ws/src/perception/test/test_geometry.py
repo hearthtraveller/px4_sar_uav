@@ -5,10 +5,10 @@ import math
 import numpy as np
 import pytest
 
-from perception.geometry import (CameraIntrinsics, depth_patch_median,
-                                 optical_to_flu, pixel_to_body_flu,
-                                 pixel_to_optical, pixel_to_world_enu,
-                                 scale_pixel)
+from perception.geometry import (CameraIntrinsics, depth_bbox_mode,
+                                 depth_patch_median, optical_to_flu,
+                                 pixel_to_body_flu, pixel_to_optical,
+                                 pixel_to_world_enu, scale_pixel)
 
 
 @pytest.fixture()
@@ -97,3 +97,29 @@ def test_pixel_to_world_pitch_down_moves_point_down():
     assert level[0] == pytest.approx(10.0, abs=0.1)
     assert down[0] < level[0]
     assert down[2] < level[2]
+
+
+def test_depth_bbox_mode_prefers_center_target():
+    depth = np.full((100, 100), 20.0, dtype=np.float32)
+    depth[40:60, 40:60] = 10.0
+    assert depth_bbox_mode(depth, (20, 20, 80, 80)) == pytest.approx(10.0)
+
+
+def test_depth_bbox_mode_uniform_depth():
+    depth = np.full((40, 40), 5.0, dtype=np.float32)
+    assert depth_bbox_mode(depth, (0, 0, 40, 40)) == pytest.approx(5.0)
+
+
+def test_depth_bbox_mode_no_valid_depth():
+    depth = np.full((40, 40), np.nan, dtype=np.float32)
+    assert depth_bbox_mode(depth, (0, 0, 40, 40)) is None
+
+
+def test_depth_bbox_mode_clips_out_of_range():
+    depth = np.full((40, 40), 7.0, dtype=np.float32)
+    assert depth_bbox_mode(depth, (-10, -10, 200, 200)) == pytest.approx(7.0)
+
+
+def test_depth_bbox_mode_tiny_bbox_returns_none():
+    depth = np.full((40, 40), 7.0, dtype=np.float32)
+    assert depth_bbox_mode(depth, (10, 10, 11, 11)) is None

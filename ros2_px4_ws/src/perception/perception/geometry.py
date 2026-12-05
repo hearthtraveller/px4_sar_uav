@@ -103,6 +103,62 @@ def depth_patch_median(depth: np.ndarray, u: float, v: float, radius: int = 2):
     return float(np.median(valid))
 
 
+def depth_bbox_mode(depth: np.ndarray, bbox, *, stride: int = 2,
+                    bin_width_m: float = 0.5, center_weight: bool = True,
+                    min_points: int = 8):
+    """bbox 内深度的**主峰中位数**（比单点/中心 patch 更稳）。
+
+    DINO bbox 里可能同时包含目标和近处/背景；取中心 5×5 很容易打到背景。
+    这里在 bbox 内按深度做加权直方图：
+    - ``center_weight=True`` 时越靠近 bbox 中心的像素权重越高；
+    - 选权重最高的深度 bin，再取该 bin ±``bin_width_m`` 内有效深度的中位数。
+
+    ``bbox`` 使用深度图坐标系 ``(x1, y1, x2, y2)``。无有效深度返回 None。
+    """
+    if depth is None:
+        return None
+    height, width = depth.shape[:2]
+    if height <= 0 or width <= 0:
+        return None
+    try:
+        x1, y1, x2, y2 = [int(round(float(v))) for v in bbox]
+    except (TypeError, ValueError):
+        return None
+    x1, x2 = max(0, min(x1, x2)), min(width, max(x1, x2))
+    y1, y2 = max(0, min(y1, y2)), min(height, max(y1, y2))
+    if x2 - x1 < 2 or y2 - y1 < 2:
+        return None
+    step = max(int(stride), 1)
+    patch = depth[y1:y2:step, x1:x2:step].astype(float)
+    valid_mask = np.isfinite(patch) & (patch > 0.0)
+    valid = patch[valid_mask]
+    if valid.size < max(int(min_points), 1):
+        return None
+    low, high = float(np.min(valid)), float(np.max(valid))
+    if high - low < 1e-6:
+        return float(np.median(valid))
+    bins = max(1, int(math.ceil((high - low) / max(float(bin_width_m), 1e-3))))
+    weights = None
+    if center_weight:
+        patch_h, patch_w = patch.shape[:2]
+        cy = (patch_h - 1) / 2.0
+        cx = (patch_w - 1) / 2.0
+        # 目标通常在 bbox 中心附近；背景（墙/地面）铺满 bbox。
+        # sigma 取 bbox 短边的 1/8，避免大面积背景在直方图里压过中心目标。
+        sigma = max(patch_w, patch_h) / 8.0
+        if sigma > 1e-6:
+            ys, xs = np.nonzero(valid_mask)
+            dist2 = (xs - cx) ** 2 + (ys - cy) ** 2
+            weights = np.exp(-0.5 * dist2 / (sigma * sigma))
+    hist, edges = np.histogram(valid, bins=bins, weights=weights)
+    peak = int(np.argmax(hist))
+    lo, hi = float(edges[peak]), float(edges[peak + 1])
+    selected = valid[(valid >= lo) & (valid <= hi)]
+    if selected.size == 0:
+        return None
+    return float(np.median(selected))
+
+
 def scale_pixel(u: float, v: float, source_size, target_size):
     """把 ``source_size`` 下的像素映射到 ``target_size``（RGB 与深度分辨率不同时）。"""
     sw, sh = float(source_size[0]), float(source_size[1])

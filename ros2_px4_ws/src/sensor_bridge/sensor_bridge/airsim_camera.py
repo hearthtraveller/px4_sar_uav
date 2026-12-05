@@ -4,6 +4,7 @@
   ~/image        sensor_msgs/Image   彩色图（bgr8），来自 AirSim 的 Scene
   ~/depth        sensor_msgs/Image   深度图（32FC1，单位米），来自 DepthPlanar（可关）
   ~/camera_info  sensor_msgs/CameraInfo
+  ~/pose         geometry_msgs/PoseStamped  相机位置 ENU + 航向（与图像同 stamp）
 
 注意：
 - AirSim 的 RPC 端口由 settings.json 的 ApiServerPort 决定（本机为 45000，非默认 41451）；
@@ -12,8 +13,11 @@
   （本机 cv2 与 numpy 2.x 存在 ABI 冲突）。
 """
 
+import math
+
 import numpy as np
 import rclpy
+from geometry_msgs.msg import PoseStamped
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image, PointCloud2, PointField
 
@@ -27,6 +31,12 @@ _IMAGE_TYPES = {
     'depth_planar': 1,
     'depth_vis': 3,
 }
+
+
+def camera_pose_to_enu(position_ned, yaw_ned: float):
+    """AirSim 相机位姿 → ENU 位置 + ENU 偏航（纯函数，便于单测）。"""
+    n, e, d = [float(v) for v in position_ned]
+    return (e, n, -d), (math.pi / 2.0 - float(yaw_ned))
 
 
 class AirSimCamera(Node):
@@ -45,6 +55,7 @@ class AirSimCamera(Node):
         # 所以不再抽取深度，直接每帧都取。
         self.declare_parameter('rate_hz', 2.5)
         self.declare_parameter('publish_depth', True)
+        self.declare_parameter('publish_pose', True)
         self.declare_parameter('depth_interval', 1)
         self.declare_parameter('publish_pointcloud', True)
         self.declare_parameter('pointcloud_stride', 4)
@@ -59,6 +70,7 @@ class AirSimCamera(Node):
             self.get_parameter('camera_pitch_deg').value)
         self._frame_id = str(self.get_parameter('frame_id').value)
         self._publish_depth = bool(self.get_parameter('publish_depth').value)
+        self._publish_pose = bool(self.get_parameter('publish_pose').value)
         self._depth_interval = max(int(self.get_parameter('depth_interval').value), 1)
         self._publish_cloud = bool(
             self.get_parameter('publish_pointcloud').value)
@@ -71,6 +83,7 @@ class AirSimCamera(Node):
         self._depth_pub = self.create_publisher(Image, '~/depth', 10)
         self._cloud_pub = self.create_publisher(PointCloud2, '~/points', 10)
         self._info_pub = self.create_publisher(CameraInfo, '~/camera_info', 10)
+        self._pose_pub = self.create_publisher(PoseStamped, '~/pose', 10)
 
         self._client = None
         self._frame_index = 0
@@ -131,10 +144,48 @@ class AirSimCamera(Node):
             self.get_logger().warn('AirSim 返回空图像', throttle_duration_sec=5.0)
             return
 
+        # 原子帧：需要深度时，如果本帧深度缺失/不完整，就整帧不发布。
+        # 这样 image 与 depth 始终同 stamp、同频；下游检测器不需要配对丢帧。
+        # 2026-12-05 实测：分开发布时 image ~2.2 Hz、depth ~0.97 Hz，检测器
+        # 配对会丢掉一半图像，导致 track 碎裂。
+        if want_depth:
+            if (len(responses) < 2 or responses[1].height <= 0
+                    or responses[1].width <= 0):
+                self.get_logger().warn(
+                    '深度帧缺失，跳过整帧以保持 image/depth 同帧',
+                    throttle_duration_sec=2.0)
+                return
+            depth_size = int(responses[1].height) * int(responses[1].width)
+            if depth_size <= 0 or len(responses[1].image_data_float) < depth_size:
+                self.get_logger().warn(
+                    '深度数据不完整，跳过整帧以保持 image/depth 同帧',
+                    throttle_duration_sec=2.0)
+                return
+
         stamp = self.get_clock().now().to_msg()
         scene = responses[0]
+        if self._publish_pose:
+            try:
+                camera = self._client.simGetCameraInfo(
+                    self._camera, vehicle_name=self._vehicle)
+                pos = camera.pose.position
+                _, _, yaw_ned = airsim.to_eularian_angles(camera.pose.orientation)
+                (east, north, up), yaw_enu = camera_pose_to_enu(
+                    (pos.x_val, pos.y_val, pos.z_val), yaw_ned)
+                pose = PoseStamped()
+                pose.header.stamp = stamp
+                pose.header.frame_id = 'map'
+                pose.pose.position.x = float(east)
+                pose.pose.position.y = float(north)
+                pose.pose.position.z = float(up)
+                pose.pose.orientation.z = float(math.sin(yaw_enu / 2.0))
+                pose.pose.orientation.w = float(math.cos(yaw_enu / 2.0))
+                self._pose_pub.publish(pose)
+            except Exception as exc:  # noqa: BLE001
+                self.get_logger().warn(
+                    f'相机位姿发布失败：{exc}', throttle_duration_sec=5.0)
         self._publish_scene(scene, stamp)
-        if want_depth and len(responses) > 1:
+        if want_depth:
             self._publish_depth_image(responses[1], stamp)
             if self._publish_cloud:
                 self._publish_pointcloud(responses[1], stamp)

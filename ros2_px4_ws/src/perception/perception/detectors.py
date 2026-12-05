@@ -7,11 +7,16 @@ backend：
 - ``color``：颜色连通域（默认；不需要 OpenCV，scipy 可选）；用于信标/标记物或
   明显着装的假人；
 - ``hog``：OpenCV HOG + 行人 SVM（需要 cv2）；
-- ``haar``：OpenCV 全身级联（需要 cv2）。
+- ``haar``：OpenCV 全身级联（需要 cv2）；
+- ``dino``：远端 Grounding DINO HTTP 服务（开放词表；英文 prompt）。
 
 坐标约定：bbox 用像素坐标 ``(x1, y1, x2, y2)``，左上角为原点。
 """
 
+import base64
+import io
+import json
+import subprocess
 from dataclasses import dataclass
 
 import numpy as np
@@ -54,6 +59,68 @@ class Detection:
             'center': [round(float(v), 1) for v in self.center],
             'area': round(float(self.area), 1),
         }
+
+
+def bbox_area_ratio(det: Detection, width: int, height: int) -> float:
+    """bbox 面积 / 整帧面积；用于拒绝“整面墙/天空”级别的大框。"""
+    if width <= 0 or height <= 0:
+        return 0.0
+    return float(det.area) / (float(width) * float(height))
+
+
+def bbox_aspect_ratio(det: Detection) -> float:
+    """宽/高。目标接近 1；横跨画面的墙通常远大于 1。"""
+    return float(det.width) / max(float(det.height), 1e-6)
+
+
+def bbox_clipped(det: Detection, width: int, height: int,
+                 margin_px: float = 5.0) -> bool:
+    """bbox 是否贴住图像边缘（截断目标的位置误差会到米级）。"""
+    margin = max(float(margin_px), 0.0)
+    return (det.x1 <= margin or det.y1 <= margin
+            or det.x2 >= float(width) - margin
+            or det.y2 >= float(height) - margin)
+
+
+def filter_detection_gates(detections, width: int, height: int, *,
+                           max_area_ratio: float = 0.5,
+                           min_area_ratio: float = 0.0,
+                           min_aspect: float = 0.15,
+                           max_aspect: float = 2.5,
+                           reject_clipped: bool = True,
+                           edge_margin_px: float = 5.0,
+                           clip_min_area_ratio: float = 0.05):
+    """按几何合理性过滤检测框，返回 ``(accepted, [(det, reason), ...])``。
+
+    这是**纯函数**，不依赖 ROS/深度/位姿；所有 reason 都会进入
+    ``/perception/detections``，便于飞行后复盘“为什么没发布”。
+    """
+    accepted = []
+    rejected = []
+    for det in detections:
+        reason = ''
+        ratio = bbox_area_ratio(det, width, height)
+        if (reject_clipped and det.area > 0.0
+                and ratio < float(clip_min_area_ratio)
+                and bbox_clipped(det, width, height, edge_margin_px)):
+            # 只有“小且贴边”的框才拒绝；近距目标可能占画面 10–40% 并贴边，
+            # 贴边本身不再作为拒绝理由。墙/背景仍由面积比/长宽比/Qwen 拦截。
+            reason = 'clipped_bbox'
+        elif det.area <= 0.0:
+            reason = 'empty_bbox'
+        else:
+            aspect = bbox_aspect_ratio(det)
+            if ratio > float(max_area_ratio):
+                reason = f'area_ratio {ratio:.3f} > {float(max_area_ratio):.3f}'
+            elif ratio < float(min_area_ratio):
+                reason = f'area_ratio {ratio:.5f} < {float(min_area_ratio):.5f}'
+            elif aspect < float(min_aspect) or aspect > float(max_aspect):
+                reason = f'aspect {aspect:.2f} outside [{float(min_aspect):.2f}, {float(max_aspect):.2f}]'
+        if reason:
+            rejected.append((det, reason))
+        else:
+            accepted.append(det)
+    return accepted, rejected
 
 
 def bgr_to_hsv(bgr: np.ndarray) -> np.ndarray:
@@ -221,8 +288,96 @@ class HaarFullBodyDetector:
         return out
 
 
+class DinoDetector:
+    """远端 Grounding DINO 的轻量 HTTP client（纯检测，不碰 ROS/AirSim）。
+
+    服务接口与 ``detector_server.py`` 一致::
+
+        POST /detect
+        {"image_b64": "...", "prompt": "orange ball",
+         "box_threshold": 0.4, "text_threshold": 0.25, "meta": {"frame_seq": 0}}
+        → {"boxes": [{"x1":..., "y1":..., "x2":..., "y2":..., "score":...}, ...]}
+
+    用 ``curl`` 而不是 urllib：本项目实测本机 rclpy 进程里 urllib 对 18082
+    会间歇性 Connection refused，curl 子进程稳定。超时默认 2 s，远小于任务
+    层的 8 s 丢失阈值。
+    """
+
+    def __init__(self, *, url: str = 'http://127.0.0.1:18082/detect',
+                 prompt: str = 'target', label: str = '', box_threshold: float = 0.4,
+                 text_threshold: float = 0.25, timeout_s: float = 2.0,
+                 jpeg_quality: int = 85, meta=None):
+        self.url = str(url)
+        self.prompt = str(prompt).strip()
+        if not self.prompt:
+            raise ValueError('dino 检测器需要非空 target_prompt')
+        self.label = str(label or self.prompt)
+        self.box_threshold = float(box_threshold)
+        self.text_threshold = float(text_threshold)
+        self.timeout_s = float(timeout_s)
+        self.jpeg_quality = int(jpeg_quality)
+        self.meta = dict(meta or {})
+        self.last_latency_ms = None
+
+    def _encode(self, bgr: np.ndarray) -> bytes:
+        from PIL import Image  # noqa: PLC0415 - 可选依赖，保持模块可离线导入
+
+        # 输入约定是 BGR（与 airsim_camera/color backend 一致）
+        rgb = np.ascontiguousarray(bgr[:, :, ::-1])
+        buffer = io.BytesIO()
+        Image.fromarray(rgb).save(buffer, format='JPEG', quality=self.jpeg_quality)
+        return buffer.getvalue()
+
+    def _post(self, payload: bytes) -> dict:
+        completed = subprocess.run(
+            ['curl', '-sS', '-m', f'{self.timeout_s:.1f}', '-X', 'POST', self.url,
+             '-H', 'Content-Type: application/json', '--data-binary', '@-'],
+            input=payload, capture_output=True, timeout=self.timeout_s + 1.0)
+        if completed.returncode != 0:
+            message = completed.stderr.decode('utf-8', errors='replace')[:200]
+            raise ValueError(f'dino HTTP 失败：{message}')
+        try:
+            return json.loads(completed.stdout.decode('utf-8'))
+        except json.JSONDecodeError as exc:
+            raise ValueError('dino 返回不是 JSON') from exc
+
+    @staticmethod
+    def parse_response(data: dict, label: str = 'target'):
+        """把服务响应转成 ``Detection`` 列表；坏框直接丢弃。"""
+        boxes = (data or {}).get('boxes') or []
+        out = []
+        for box in boxes:
+            try:
+                x1, y1 = float(box['x1']), float(box['y1'])
+                x2, y2 = float(box['x2']), float(box['y2'])
+                score = float(box.get('score', 0.0))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if x2 <= x1 or y2 <= y1:
+                continue
+            out.append(Detection(x1, y1, x2, y2, score=score,
+                                 label=str(box.get('label') or label)))
+        out.sort(key=lambda d: d.score, reverse=True)
+        return out
+
+    def detect(self, bgr: np.ndarray):
+        import time  # noqa: PLC0415
+
+        started = time.monotonic()
+        payload = json.dumps({
+            'image_b64': base64.b64encode(self._encode(bgr)).decode('ascii'),
+            'prompt': self.prompt,
+            'box_threshold': self.box_threshold,
+            'text_threshold': self.text_threshold,
+            'meta': self.meta,
+        }).encode('utf-8')
+        data = self._post(payload)
+        self.last_latency_ms = (time.monotonic() - started) * 1000.0
+        return self.parse_response(data, self.label)
+
+
 def make_detector(kind: str, **kwargs):
-    """工厂：``color`` / ``hog`` / ``haar``。未知类型抛 ValueError。"""
+    """工厂：``color`` / ``hog`` / ``haar`` / ``dino``。未知类型抛 ValueError。"""
     kind = (kind or 'color').strip().lower()
     if kind == 'color':
         allowed = {k: v for k, v in kwargs.items()
@@ -240,7 +395,14 @@ def make_detector(kind: str, **kwargs):
         return HaarFullBodyDetector(**{k: v for k, v in kwargs.items()
                                        if k in ('cascade_path', 'resize_width',
                                                 'min_neighbors', 'min_size', 'label')})
-    raise ValueError(f'未知检测器类型：{kind!r}（可选 color/hog/haar）')
+    if kind == 'dino':
+        allowed = {k: v for k, v in kwargs.items()
+                   if k in ('url', 'prompt', 'label', 'box_threshold',
+                            'text_threshold', 'timeout_s', 'jpeg_quality', 'meta')}
+        if not str(allowed.get('prompt', '')).strip():
+            raise ValueError('dino 检测器需要非空 prompt')
+        return DinoDetector(**allowed)
+    raise ValueError(f'未知检测器类型：{kind!r}（可选 color/hog/haar/dino）')
 
 
 class _ColorAdapter:

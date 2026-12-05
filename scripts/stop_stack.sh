@@ -18,6 +18,7 @@ patterns=(
     "mapping/local_map"
     "planner/local_planner"
     "perception/victim_detector"
+    "scripts/qwen_target_pub.py"
     "mission/task_executor"
     "vlm/vlm_navigator"
 )

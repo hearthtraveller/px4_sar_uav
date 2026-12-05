@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# 启动 ROS 原生 DINO 目标检测器（不再直连 AirSim）。
+#
+# 用法：
+#   scripts/run_dino_detector.sh "orange ball"
+#   scripts/run_dino_detector.sh "cone" 0.4 0.3
+#
+# 环境变量：
+#   DINO_URL          默认 http://127.0.0.1:18082/detect
+#   MIN_SCORE         默认 0.4
+#   BOX_THRESHOLD     默认 0.4（传给 DINO）
+#   MAX_AREA_RATIO    默认 0.5（近距目标可超 0.25；墙由长宽比/语义复核再拦）
+#   VERIFY_BACKEND    默认 qwen（新 track 首次确认时做语义复核；none 关闭）
+#   QWEN_URL          默认 http://127.0.0.1:18081/v1/chat/completions
+#   QWEN_TIMEOUT      默认 3.0 s
+#
+# 依赖：ROS 栈已启动（/airsim_camera/image、/airsim_camera/depth、
+#       /fmu/out/vehicle_local_position_v1）。本脚本只启动检测器，不起飞。
+set -euo pipefail
+
+_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck disable=SC1091
+source "${_dir}/env.sh" >/dev/null 2>&1
+
+prompt="${1:-orange ball}"
+min_score="${2:-${MIN_SCORE:-0.4}}"
+box_threshold="${3:-${BOX_THRESHOLD:-0.4}}"
+dino_url="${DINO_URL:-http://127.0.0.1:18082/detect}"
+max_area_ratio="${MAX_AREA_RATIO:-0.5}"
+verify_backend="${VERIFY_BACKEND:-qwen}"
+qwen_url="${QWEN_URL:-http://127.0.0.1:18081/v1/chat/completions}"
+qwen_timeout="${QWEN_TIMEOUT:-3.0}"
+
+exec ros2 run perception victim_detector --ros-args \
+  -p detector:=dino \
+  -p target_prompt:="${prompt}" \
+  -p dino_url:="${dino_url}" \
+  -p min_score:="${min_score}" \
+  -p dino_box_threshold:="${box_threshold}" \
+  -p max_bbox_area_ratio:="${max_area_ratio}" \
+  -p reject_clipped_bbox:=true \
+  -p use_bbox_depth_mode:=true \
+  -p verify_backend:="${verify_backend}" \
+  -p qwen_url:="${qwen_url}" \
+  -p qwen_verify_timeout_s:="${qwen_timeout}" \
+  -p track_confirm_hits:=3 \
+  -p track_gate_m:=2.5 \
+  -p track_ttl_s:=4.0 \
+  -p best_topic:=/perception/best \
+  -p best_meta_topic:=/perception/best_meta \
+  -p detections_topic:=/perception/detections \
+  -p tracks_topic:=/perception/tracks \
+  -p health_topic:=/perception/health
