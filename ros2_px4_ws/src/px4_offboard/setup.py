@@ -22,9 +22,9 @@ setup(
             'pytest',
         ],
     },
-	entry_points={
-    'console_scripts': [
-        'offboard_control = px4_offboard.offboard_control:main',
-    ],
-},
+    entry_points={
+        'console_scripts': [
+            'offboard_control = px4_offboard.offboard_control:main',
+        ],
+    },
 )
