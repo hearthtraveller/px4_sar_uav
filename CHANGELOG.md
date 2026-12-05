@@ -1,3 +1,16 @@
+## [2026-12-05] 稳定性 6/6 + 代码提交；服务端/UE 暂停
+
+- 提交（dev）：`ec89b5b` perception/sensor、`971290f` mission、
+  `7931548` ops/稳定性工具、`ff9f32f` style、`073eb1a` docs；
+- 稳定性：**cone 3/3 + orange 3/3（6/6）**，同场景/同点位，
+  全部无 lost/abort/碰撞；全仓 **372 passed / 2 skipped**；
+- 服务端 VLM（DINO/Qwen/LightNav）与 UE/AirSim 已由用户停止；
+  本机无 PX4/ROS/Agent 残留，工作区干净；
+- 下次入口：真实“丢失→重捕获”验证；恢复顺序见 README 第 3 节 /
+  HANDOFF 第 3 节；证据见 `docs/VERIFICATION_20261205.md`。
+
+---
+
 ## [2026-12-05] 相机位姿同 stamp + 稳定性 6/6
 
 - `airsim_camera` 新增 `~/pose`（PoseStamped），与 image/depth **同 stamp**；

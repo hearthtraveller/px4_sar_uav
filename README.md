@@ -13,7 +13,7 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 → PX4
 ```
 
-> **当前状态（2026-12-04）**
+> **当前状态（2026-12-05）**
 > 全仓测试：**372 passed / 2 skipped**
 > 检测链路已 ROS 化：`perception/victim_detector(detector=dino)` 只订阅
 > `/airsim_camera/*` 与 PX4 状态，**不再直连 AirSim**；新增 bbox 合理性门、
@@ -26,6 +26,8 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 > 故障注入（acquire 中停检测器）**8 s** 报 `acquire_target_lost`；
 > 重捕获扫描失败后 `search_failed_return(reacquire_timeout)`。
 > 同场景/同点位 6/6，不外推为全场景稳定。
+> **2026-12-05 收尾**：代码已提交 `ec89b5b..073eb1a`；服务端 VLM 与
+> UE/AirSim 已由用户停止。下次从“真实丢失→重捕获”继续；恢复顺序见第 3 节。
 > 未完成：真实移动物体、多目标、A* offboard 接管
 > 场景未改动，A* 桥默认关闭。
 
@@ -93,7 +95,7 @@ acquire_require_fresh_target=false
 - 2026-12-05：acquire 中停检测器 → **8 s** 后 `acquire_target_lost`，
   旧目标不再伪装 fresh；重捕获扫描失败 →
   `search_failed_return(reacquire_timeout)` → 返航/落地（75.6 s，无 abort/碰撞）；
-- 新检测链路下的 fresh acquire 已飞通（cone/orange 各 1 次），
+- 新检测链路下的 fresh acquire：**cone 3/3、orange 3/3**（同场景/同点位）；
   但“真实丢失→重捕获→继续接近”的完整闭环仍未验证。
 
 ### 1.4 跳变门
@@ -469,6 +471,8 @@ SAR 闭环：未重新基线
 - [docs/VLM_NAV.md](docs/VLM_NAV.md) — VLM 搜索导航
 - [docs/RESULTS.md](docs/RESULTS.md) — 证据/能力矩阵
 - [docs/INDEX.md](docs/INDEX.md) — 文档索引
+- [docs/PLAN_P0_PERCEPTION.md](docs/PLAN_P0_PERCEPTION.md) — P0 检测链路计划
+- [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md) — 实飞/稳定性证据
 - [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) — 未决项
 - [CHANGELOG.md](CHANGELOG.md) — 变更历史
 
