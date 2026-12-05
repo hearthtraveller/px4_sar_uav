@@ -5,9 +5,10 @@ import math
 import pytest
 
 from mission.executor_core import (VelocityDecision, apply_clearance_gate,
-                                   forward_target, inside_geofence,
-                                   search_waypoints, step_timeout_s,
-                                   velocity_toward)
+                                   failure_return_budget_s, forward_target,
+                                   inside_geofence, search_waypoints,
+                                   should_return_after_reacquire,
+                                   step_timeout_s, velocity_toward)
 from mission.task_spec import Step
 
 
@@ -174,3 +175,17 @@ def test_clearance_gate_blocks_unknown_left_side():
         left_known=False, right_known=True)
     assert gated.blocked is True
     assert gated.north == pytest.approx(0.0)
+
+
+def test_return_after_reacquire_when_configured():
+    assert should_return_after_reacquire(1, 'return_home')
+    assert not should_return_after_reacquire(0, 'return_home')
+    assert not should_return_after_reacquire(1, 'continue')
+    assert not should_return_after_reacquire(
+        1, 'return_home', reacquire_fail_return=False)
+
+
+def test_failure_return_budget_scales_with_distance():
+    assert failure_return_budget_s(0.0, 0.4) == pytest.approx(30.0)
+    assert failure_return_budget_s(40.0, 0.4) == pytest.approx(180.0)
+    assert failure_return_budget_s(40.0, 0.4, min_grace_s=10.0) == pytest.approx(160.0)

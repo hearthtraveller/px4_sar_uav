@@ -10,6 +10,7 @@
 任何一项失败都不发 arm；由阶段超时兜底收工（**fail-closed**）。
 """
 
+import math
 from dataclasses import dataclass, field
 
 
@@ -50,7 +51,12 @@ def check_prearm(*, status_fresh: bool, status_age_s: float,
                  require_battery: bool = False,
                  max_position_age_s: float = 0.5,
                  max_status_age_s: float = 1.0,
-                 max_battery_age_s: float = 5.0) -> PreArmReport:
+                 max_battery_age_s: float = 5.0,
+                 position_enu=None, position_eph_m=None, position_epv_m=None,
+                 max_horizontal_m: float = 200.0,
+                 max_altitude_m: float = 50.0,
+                 max_eph_m: float = 2.0,
+                 max_epv_m: float = 2.0) -> PreArmReport:
     checks = []
 
     checks.append(HealthCheck(
@@ -65,6 +71,38 @@ def check_prearm(*, status_fresh: bool, status_age_s: float,
 
     checks.append(HealthCheck('preflight_checks', bool(preflight_ok),
                               'pre_flight_checks_pass=%s' % bool(preflight_ok)))
+
+    # 位置量级/EKF 误差：拦截“位置有效但估计已经发散”的仿真状态。
+    # 2026-12-04 实测：PX4 启动后位置估计为 [336, -188, -1080]，旧检查全部通过，
+    # 任务进入 geofence abort 循环且飞机实际在空中。
+    if position_enu is not None:
+        try:
+            east, north, up = (float(v) for v in position_enu)
+        except (TypeError, ValueError):
+            checks.append(HealthCheck('local_position_sane', False,
+                                      'position_enu 无法解析'))
+        else:
+            horizontal = math.hypot(east, north)
+            finite = all(math.isfinite(v) for v in (east, north, up))
+            problems = []
+            if not finite:
+                problems.append('position 含 NaN/inf')
+            else:
+                if horizontal > max_horizontal_m:
+                    problems.append(
+                        f'水平 {horizontal:.1f} m > {max_horizontal_m:.1f} m')
+                if abs(up) > max_altitude_m:
+                    problems.append(f'高度 {up:.1f} m > {max_altitude_m:.1f} m')
+            for label, value, limit in (('eph', position_eph_m, max_eph_m),
+                                        ('epv', position_epv_m, max_epv_m)):
+                if value is not None and math.isfinite(float(value)) \
+                        and float(value) > limit:
+                    problems.append(f'{label} {float(value):.2f} m > {limit:.2f} m')
+            checks.append(HealthCheck(
+                'local_position_sane', not problems,
+                '; '.join(problems) if problems else
+                f'水平 {horizontal:.1f} m，高度 {up:.1f} m，'
+                f'eph={position_eph_m}, epv={position_epv_m}'))
 
     checks.append(HealthCheck('failsafe', not bool(failsafe),
                               'failsafe=%s' % bool(failsafe)))

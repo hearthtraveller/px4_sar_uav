@@ -38,10 +38,11 @@ from std_msgs.msg import Bool, Empty, String
 from .altitude import format_altitude
 from .altitude import to_dict as altitude_dict
 from .command_tracker import CommandState, CommandTracker
-from .executor_core import (altitude_hold_vz, apply_clearance_gate, forward_target,
+from .executor_core import (altitude_hold_vz, apply_clearance_gate,
+                            failure_return_budget_s, forward_target,
                             inside_geofence, offset_waypoints,
-                            search_waypoints, step_timeout_s, velocity_toward,
-                            yaw_rate_to_target)
+                            search_waypoints, should_return_after_reacquire,
+                            step_timeout_s, velocity_toward, yaw_rate_to_target)
 from .findings import FindingsBook, priority_for_kind
 from .findings_store import persist_findings
 from .health import check_prearm
@@ -159,6 +160,11 @@ class TaskExecutor(Node):
         self.declare_parameter('min_battery_ratio', 0.3)
         self.declare_parameter('require_battery', False)
         self.declare_parameter('max_position_age_s', 0.5)
+        self.declare_parameter('prearm_max_horizontal_m', 200.0)
+        self.declare_parameter('prearm_max_altitude_m', 50.0)
+        self.declare_parameter('prearm_max_eph_m', 2.0)
+        self.declare_parameter('prearm_max_epv_m', 2.0)
+        self.declare_parameter('max_target_age_s', 2.0)
 
         self._dry_run = bool(self.get_parameter('dry_run').value)
         self._hold_on_target = bool(self.get_parameter('hold_on_target').value)
@@ -295,6 +301,13 @@ class TaskExecutor(Node):
         self._min_battery = float(self.get_parameter('min_battery_ratio').value)
         self._require_battery = bool(self.get_parameter('require_battery').value)
         self._max_position_age = float(self.get_parameter('max_position_age_s').value)
+        self._prearm_max_horizontal = float(
+            self.get_parameter('prearm_max_horizontal_m').value)
+        self._prearm_max_altitude = float(
+            self.get_parameter('prearm_max_altitude_m').value)
+        self._prearm_max_eph = float(self.get_parameter('prearm_max_eph_m').value)
+        self._prearm_max_epv = float(self.get_parameter('prearm_max_epv_m').value)
+        self._max_target_age = float(self.get_parameter('max_target_age_s').value)
         self._battery_ratio = None
         self._battery_warning = None
         self._battery_at = 0.0
@@ -339,6 +352,8 @@ class TaskExecutor(Node):
         self._target_world = None
         self._last_confirmed_target = None
         self._last_jump_report_at = 0.0
+        self._last_stale_target_report_at = 0.0
+        self._last_search_forward_report_at = 0.0
         self._jump_candidate = None
         self._jump_candidate_count = 0
         self._jump_candidate_at = 0.0
@@ -557,7 +572,14 @@ class TaskExecutor(Node):
             battery_age_s=battery_age,
             min_battery_ratio=self._min_battery,
             require_battery=self._require_battery,
-            max_position_age_s=self._max_position_age)
+            max_position_age_s=self._max_position_age,
+            position_enu=self._position_enu(),
+            position_eph_m=(None if not math.isfinite(state.eph) else state.eph),
+            position_epv_m=(None if not math.isfinite(state.epv) else state.epv),
+            max_horizontal_m=self._prearm_max_horizontal,
+            max_altitude_m=self._prearm_max_altitude,
+            max_eph_m=self._prearm_max_eph,
+            max_epv_m=self._prearm_max_epv)
 
     def _publish_health(self, report, now: float) -> None:
         payload = report.to_dict()
@@ -682,6 +704,8 @@ class TaskExecutor(Node):
         self._target_world = None
         self._last_confirmed_target = None
         self._last_jump_report_at = 0.0
+        self._last_stale_target_report_at = 0.0
+        self._last_search_forward_report_at = 0.0
         self._jump_candidate = None
         self._jump_candidate_count = 0
         self._jump_candidate_at = 0.0
@@ -774,10 +798,43 @@ class TaskExecutor(Node):
         world = [round(float(msg.pose.position.x), 2),
                  round(float(msg.pose.position.y), 2),
                  round(float(msg.pose.position.z), 2)]
+        # 检测器给出的真实 age（图像采集 → 本帧）比“收到消息的时间”更诚实。
+        # 超过 max_target_age_s 的旧目标不刷新新鲜度；静态 open-loop 仍会用
+        # 之前已经确认的 _target_world 继续接近。
+        age = self._best_meta.get('age_s')
+        if age is not None:
+            try:
+                age = float(age)
+            except (TypeError, ValueError):
+                age = None
+        if age is not None and age > self._max_target_age:
+            if now - self._last_stale_target_report_at >= 1.0:
+                self._last_stale_target_report_at = now
+                self._report('target_stale_ignored', age_s=round(age, 2),
+                             target_world=world)
+            return
+        report_at = now - (0.0 if age is None else max(0.0, age))
         if (self._last_confirmed_target is not None
                 and math.hypot(world[0] - self._last_confirmed_target[0],
                                world[1] - self._last_confirmed_target[1])
                 > self._target_max_jump):
+            step = self._current_step()
+            if (step is not None
+                    and not bool(step.params.get('target_jump_accept', True))):
+                # 静态目标：跳变只当作“目标仍可见”刷新新鲜度，不改接近点。
+                # 2026-12-05 cone 稳定性 run2 因 5.9 m 跳变被接受，改飞错误点，
+                # 随后被前向净空门安全中止。
+                self._last_target_report_at = report_at
+                if now - self._last_jump_report_at >= 1.0:
+                    self._last_jump_report_at = now
+                    self._report('target_jump_rejected',
+                                 delta_m=round(math.hypot(
+                                     world[0] - self._last_confirmed_target[0],
+                                     world[1] - self._last_confirmed_target[1]), 2),
+                                 target_world=world,
+                                 last_target=self._last_confirmed_target,
+                                 reason='static_target_jump_not_accepted')
+                return
             same = (self._jump_candidate is not None
                     and math.hypot(world[0] - self._jump_candidate[0],
                                    world[1] - self._jump_candidate[1]) <= 1.0)
@@ -811,13 +868,13 @@ class TaskExecutor(Node):
                     step.params.get('acquire_target'):
                 # 重捕获期间保持目标新鲜度，但不重复写 finding。
                 self._target_world = [float(v) for v in world]
-                self._last_target_report_at = now
+                self._last_target_report_at = report_at
             return
         # 去抖：同一目标持续可见时不要把搜索无限期拖住
         if now - self._last_target_report_at < 5.0:
             return
         self._target_hold_count += 1
-        self._last_target_report_at = now
+        self._last_target_report_at = report_at
         self._last_confirmed_target = [float(v) for v in world]
         self.get_logger().info(f'确认目标：world={world} → 悬停 {self._target_hold_s:.0f} s')
         self._target_world = [float(v) for v in world]
@@ -848,6 +905,7 @@ class TaskExecutor(Node):
                      step_type=self._current_step_type(),
                      centering=bool(self._center_on_target),
                      target_demo_kind=self._target_demo_kind,
+                     detection_age_s=(None if age is None else round(age, 2)),
                      finding_id=finding.finding_id)
         self._report('finding', action='confirmed', **finding.to_dict())
         self._target_hold_until = now + self._target_hold_s
@@ -1075,6 +1133,8 @@ class TaskExecutor(Node):
         self._target_world = None
         self._last_confirmed_target = None
         self._last_jump_report_at = 0.0
+        self._last_stale_target_report_at = 0.0
+        self._last_search_forward_report_at = 0.0
         self._jump_candidate = None
         self._jump_candidate_count = 0
         self._jump_candidate_at = 0.0
@@ -1170,7 +1230,11 @@ class TaskExecutor(Node):
         if step is None:
             self._begin_land()
             return
-        if now - self._step_started > self._step_timeout(step):
+        # 失败返航期间不执行 search step 超时：返航本身有独立的距离预算，
+        # 2026-12-05 orange 稳定性 run2/3 在 43 m 外丢失后返航被 198 s
+        # step_timeout 截断。返航仍受 max_duration/围栏/状态门约束。
+        if (not (step.type == 'search' and self._search_return_active)
+                and now - self._step_started > self._step_timeout(step)):
             self.get_logger().warn(f'step {step.type} 超时 → 收工降落')
             self._report('abort', reason=f'step_timeout:{step.type}')
             self._begin_land()
@@ -1654,12 +1718,20 @@ class TaskExecutor(Node):
                                self._altitude_hold_vz(position))
 
     def _allow_failure_return_budget(self) -> None:
-        """返航/land 使用独立宽限，避免被任务级 max_duration 提前截断。"""
+        """返航/land 使用独立预算，避免被任务级 max_duration 提前截断。"""
         if self._task_started is None:
             return
+        position = self._position_enu()
+        distance = 0.0
+        if position is not None:
+            distance = math.hypot(float(position[0]) - float(self._origin_enu[0]),
+                                  float(position[1]) - float(self._origin_enu[1]))
+        extra = failure_return_budget_s(
+            distance, self._spec.max_speed_mps,
+            min_grace_s=self._return_grace)
         elapsed = time.monotonic() - self._task_started
         self._spec.max_duration_s = max(
-            float(self._spec.max_duration_s), elapsed + self._return_grace)
+            float(self._spec.max_duration_s), elapsed + extra)
 
     def _run_search(self, position, now) -> None:
         step = self._current_step()
@@ -1671,6 +1743,20 @@ class TaskExecutor(Node):
             if (self._search_reacquire_scan_index
                     >= len(self._search_reacquire_scan_headings)):
                 self._search_lost_hold_until = 0.0
+                # 重捕获扫描结束仍无目标：如果任务要求失败返航，直接返航，
+                # 不再把剩余搜索航点飞完（2026-12-05 故障注入实测会拖到
+                # max_duration）。on_failure!=return_home 的任务保持旧行为。
+                if (step is not None
+                        and should_return_after_reacquire(
+                            self._search_acquire_loss_count,
+                            step.params.get('on_failure'),
+                            reacquire_fail_return=bool(
+                                step.params.get('reacquire_fail_return', True)))):
+                    self._allow_failure_return_budget()
+                    self._search_return_active = True
+                    self._step_target = (self._origin_enu[0], self._origin_enu[1],
+                                         self._origin_enu[2])
+                    self._report('search_failed_return', reason='reacquire_timeout')
                 return
             if self._search_reacquire_dwell_until > now:
                 self._publish_velocity(0.0, 0.0, self._altitude_hold_vz(position))
@@ -1882,9 +1968,16 @@ class TaskExecutor(Node):
                     self._report('abort', reason='forward_only_progress_timeout')
                     self._begin_land()
                     return
-                self._report('search_forward_only',
-                             reason=decision.reason,
-                             forward_m=round(float(self._clearance_forward), 2))
+                if time.monotonic() - self._last_search_forward_report_at >= 1.0:
+                    self._last_search_forward_report_at = time.monotonic()
+                    forward_m = self._clearance_forward
+                    if forward_m is None or not math.isfinite(float(forward_m)):
+                        forward_m_value = None
+                    else:
+                        forward_m_value = round(float(forward_m), 2)
+                    self._report('search_forward_only',
+                                 reason=decision.reason,
+                                 forward_m=forward_m_value)
                 self._publish_velocity(decision.east, decision.north,
                                        self._altitude_hold_vz(position))
                 return

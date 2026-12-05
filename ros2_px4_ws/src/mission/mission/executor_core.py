@@ -81,6 +81,31 @@ def inside_geofence(current_enu, origin_enu, radius_m: float, *, margin_m: float
     return distance <= float(radius_m) + float(margin_m)
 
 
+def failure_return_budget_s(distance_m: float, max_speed_mps: float, *,
+                            min_grace_s: float = 30.0,
+                            factor: float = 1.5) -> float:
+    """失败返航需要的额外预算：按距离/速度估算，至少 ``min_grace_s``。
+
+    2026-12-05 实测：目标在 43 m 外丢失时，固定 30 s 宽限会被 max_duration 截断，
+    返航没飞完就 abort。这里按返航距离给足时间（1.5× + 30 s 余量）。
+    """
+    speed = max(float(max_speed_mps), 0.1)
+    return max(float(min_grace_s),
+               float(distance_m) / speed * float(factor) + float(min_grace_s))
+
+
+def should_return_after_reacquire(loss_count: int, on_failure, *,
+                                  reacquire_fail_return: bool = True) -> bool:
+    """重捕获扫描结束仍无目标时，是否直接失败返航。
+
+    2026-12-05 故障注入实测：单次丢失后如果继续飞剩余搜索航点，会拖到
+    ``max_duration`` 才收工；任务配置 ``on_failure=return_home`` 时应立即返航。
+    """
+    return (int(loss_count) >= 1
+            and str(on_failure or '') == 'return_home'
+            and bool(reacquire_fail_return))
+
+
 def yaw_rate_to_target(current_enu: float, target_enu: float, *,
                        max_rate_rad_s: float, tolerance_rad: float = 0.05,
                        gain: float = 1.5):

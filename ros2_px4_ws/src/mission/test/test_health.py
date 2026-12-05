@@ -71,3 +71,47 @@ def test_report_to_dict_contains_checks_and_reasons():
     assert payload['ok'] is False
     assert payload['reasons']
     assert any(check['name'] == 'preflight_checks' for check in payload['checks'])
+
+
+def _sanity_checks(report):
+    return [check for check in report.checks
+            if check.name == 'local_position_sane']
+
+
+def test_sane_local_position_passes():
+    report = check_prearm(**_kwargs(position_enu=(1.0, -2.0, 0.0),
+                                    position_eph_m=0.08, position_epv_m=0.08))
+    assert report.ok
+    assert _sanity_checks(report)[0].ok
+
+
+def test_diverged_horizontal_position_fails():
+    report = check_prearm(**_kwargs(position_enu=(336.0, -188.0, -1079.0),
+                                    position_eph_m=0.08, position_epv_m=0.08))
+    assert not report.ok
+    assert any('local_position_sane' in reason for reason in report.reasons())
+
+
+def test_implausible_altitude_fails():
+    report = check_prearm(**_kwargs(position_enu=(0.0, 0.0, -166.0)))
+    assert not report.ok
+    assert any('高度' in reason for reason in report.reasons())
+
+
+def test_large_ekf_uncertainty_fails():
+    report = check_prearm(**_kwargs(position_enu=(0.0, 0.0, 0.0),
+                                    position_eph_m=5.0, position_epv_m=0.1))
+    assert not report.ok
+    assert any('eph' in reason for reason in report.reasons())
+
+
+def test_nan_position_fails():
+    report = check_prearm(**_kwargs(position_enu=(float('nan'), 0.0, 0.0)))
+    assert not report.ok
+    assert any('NaN' in reason for reason in report.reasons())
+
+
+def test_sanity_check_is_skipped_without_position():
+    report = check_prearm(**_kwargs())
+    assert report.ok
+    assert _sanity_checks(report) == []
