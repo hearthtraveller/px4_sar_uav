@@ -12,14 +12,14 @@
 3. 全部过期 → 不发布，交由 `offboard_bridge` 自身的速度超时保持位置
    （保守：宁可站住，也不把过期指令当成新指令）。
 
-默认优先级 `avoid,vlm`：几何避障（`local_planner`）优先于语义导航（`vlm_navigator`）。
-需要让 VLM 主控时，把 `priority` 设为 `vlm,avoid` 即可（例如只跑 VLM 闭环时）。
+默认优先级 `astar,avoid,vlm`：A* offboard 期间 astar 优先；没有 astar
+发布者时自动回落到原有的 avoid/vlm 行为。
 
 用法（不改动两个既有节点的默认话题，靠 remap 把它们的输出接到仲裁器输入）：
 
 ```text
 ros2 run px4_interface velocity_arbiter --ros-args \
-  -p priority:=avoid,vlm \
+  -p priority:=astar,avoid,vlm \
   -r /local_planner/velocity_setpoint:=/arbiter/avoid_cmd \
   ...
 ```
@@ -40,6 +40,7 @@ from rclpy.node import Node
 # 每个来源的默认新鲜度超时（s）。取值参考各回路自身的发布周期：
 # 几何回路 ~10 Hz（周期 0.1 s），语义回路 ~5 Hz（周期 0.2 s），留足丢帧余量。
 DEFAULT_TIMEOUTS = {
+    'astar': 0.5,
     'avoid': 0.5,
     'vlm': 1.0,
 }
@@ -88,10 +89,12 @@ class VelocityArbiter(Node):
 
     def __init__(self) -> None:
         super().__init__('velocity_arbiter')
-        self.declare_parameter('priority', 'avoid,vlm')
+        self.declare_parameter('priority', 'astar,avoid,vlm')
+        self.declare_parameter('astar_topic', '/velocity_arbiter/astar_cmd')
         self.declare_parameter('avoid_topic', '/local_planner/velocity_cmd')
         self.declare_parameter('vlm_topic', '/vlm_navigator/velocity_cmd')
         self.declare_parameter('output_topic', '/offboard_bridge/velocity_setpoint')
+        self.declare_parameter('astar_timeout_s', DEFAULT_TIMEOUTS['astar'])
         self.declare_parameter('avoid_timeout_s', DEFAULT_TIMEOUTS['avoid'])
         self.declare_parameter('vlm_timeout_s', DEFAULT_TIMEOUTS['vlm'])
         # 与 offboard_bridge 同频（20 Hz）：过期判定必须跑在**控制率**上才准
@@ -106,6 +109,7 @@ class VelocityArbiter(Node):
             str(self.get_parameter('priority').value).split(',') if name.strip()
         ]
         self._timeouts = {
+            'astar': float(self.get_parameter('astar_timeout_s').value),
             'avoid': float(self.get_parameter('avoid_timeout_s').value),
             'vlm': float(self.get_parameter('vlm_timeout_s').value),
         }
@@ -113,6 +117,9 @@ class VelocityArbiter(Node):
         rate_hz = max(float(self.get_parameter('publish_rate_hz').value), 1.0)
 
         self._sources: dict = {}
+        self.create_subscription(
+            Twist, str(self.get_parameter('astar_topic').value),
+            lambda msg: self._on_cmd('astar', msg), 10)
         self.create_subscription(
             Twist, str(self.get_parameter('avoid_topic').value),
             lambda msg: self._on_cmd('avoid', msg), 10)

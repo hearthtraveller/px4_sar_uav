@@ -93,6 +93,10 @@ def test_step_timeout_is_positive_and_scales():
     far = step_timeout_s(Step('goto', {'east_m': 30.0}), speed_mps=0.5)
     assert far > short
     assert step_timeout_s(Step('hover', {'seconds': 5.0}), speed_mps=0.5) >= 15.0
+    assert step_timeout_s(
+        Step('astar', {'east_m': 2.0, 'timeout_s': 25.0}), speed_mps=0.5) == 25.0
+    assert step_timeout_s(
+        Step('astar', {'east_m': 2.0}), speed_mps=0.3) >= 15.0
 
 
 def test_yaw_rate_sign_and_done():

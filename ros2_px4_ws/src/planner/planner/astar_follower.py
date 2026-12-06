@@ -7,6 +7,7 @@ enabled=false 时绝不发布速度候选；即使 enabled=true，也只发布�
 不会直接写 /offboard_bridge/velocity_setpoint。
 """
 
+import math
 import time
 
 import rclpy
@@ -18,10 +19,10 @@ import re
 from px4_interface.frames import ned_to_enu, ned_yaw_to_enu_yaw
 from px4_interface.state import Px4StateMonitor
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 
 from .candidate_safety import gate_candidate
-from .path_follow import follow_velocity
+from .path_follow import altitude_hold_vz, follow_velocity, yaw_rate_toward
 
 
 class AstarFollower(Node):
@@ -36,7 +37,12 @@ class AstarFollower(Node):
         self.declare_parameter('tolerance_m', 0.4)
         self.declare_parameter('lookahead_m', 0.5)
         self.declare_parameter('path_timeout_s', 2.0)
+        self.declare_parameter('yaw_gain', 0.8)
+        self.declare_parameter('max_yaw_rate_rad_s', 0.5)
+        self.declare_parameter('align_tolerance_deg', 20.0)
         self.declare_parameter('map_status_topic', '/local_map/status')
+        self.declare_parameter('mission_enable_topic', '/mission/astar_enable')
+        self.declare_parameter('forward_unknown_blocks', True)
         self.declare_parameter('stop_m', 0.6)
         self._enabled = bool(self.get_parameter('enabled').value)
         self._max_speed = float(self.get_parameter('max_speed_mps').value)
@@ -44,7 +50,15 @@ class AstarFollower(Node):
         self._tolerance = float(self.get_parameter('tolerance_m').value)
         self._lookahead = float(self.get_parameter('lookahead_m').value)
         self._timeout = float(self.get_parameter('path_timeout_s').value)
+        self._yaw_gain = float(self.get_parameter('yaw_gain').value)
+        self._max_yaw_rate = float(
+            self.get_parameter('max_yaw_rate_rad_s').value)
+        self._align_tolerance = math.radians(float(
+            self.get_parameter('align_tolerance_deg').value))
         self._stop = float(self.get_parameter('stop_m').value)
+        self._forward_unknown_blocks = bool(
+            self.get_parameter('forward_unknown_blocks').value)
+        self._mission_enable = False
         self._forward = None
         self._left = None
         self._right = None
@@ -52,9 +66,12 @@ class AstarFollower(Node):
         self._right_known = False
         self._path = []
         self._path_at = 0.0
+        self._target_up = None
         self._monitor = Px4StateMonitor(self)
         self.create_subscription(String, str(self.get_parameter('map_status_topic').value),
                                  self._on_map, 5)
+        self.create_subscription(Bool, str(self.get_parameter('mission_enable_topic').value),
+                                 self._on_mission_enable, 10)
         self.create_subscription(Path, str(self.get_parameter('path_topic').value),
                                  self._on_path, 5)
         self._pub = self.create_publisher(
@@ -67,7 +84,17 @@ class AstarFollower(Node):
     def _on_path(self, msg):
         self._path = [(float(p.pose.position.x), float(p.pose.position.y))
                       for p in msg.poses]
+        # 只在任务 enable 后的第一帧 Path 锁定高度；A* 每秒重规划时
+        # path.z 会跟随当前高度，不能每帧更新，否则高度保持退化为 0。
+        if self._target_up is None and msg.poses:
+            self._target_up = float(msg.poses[0].pose.position.z)
         self._path_at = time.monotonic()
+
+    def _on_mission_enable(self, msg):
+        enabled = bool(msg.data)
+        if enabled and not self._mission_enable:
+            self._target_up = None
+        self._mission_enable = enabled
 
     def _on_map(self, msg):
         def value(name):
@@ -87,6 +114,9 @@ class AstarFollower(Node):
         if not self._enabled:
             self._status_pub.publish(String(data='disabled'))
             return
+        if not self._mission_enable:
+            self._status_pub.publish(String(data='mission_disabled'))
+            return
         if not self._path or time.monotonic() - self._path_at > self._timeout:
             self._status_pub.publish(String(data='no_path'))
             self.get_logger().info('follower no_path', throttle_duration_sec=1.0)
@@ -101,20 +131,52 @@ class AstarFollower(Node):
                                   tolerance_m=self._tolerance,
                                   lookahead_m=self._lookahead)
         heading = ned_yaw_to_enu_yaw(state.heading) if state.heading is not None else 0.0
+        twist = Twist()
+        twist.linear.z = altitude_hold_vz(self._target_up, position[2])
+        moving = (not command.done
+                  and math.hypot(command.east, command.north) > 1e-6)
+        bearing = (math.atan2(command.north, command.east) if moving else heading)
+        error = math.atan2(math.sin(bearing - heading),
+                           math.cos(bearing - heading))
+        if moving and abs(error) > self._align_tolerance:
+            # 先对准航向再平移：否则相机净空锥与运动方向不一致，
+            # 侧向未知会把整条速度清零（2026-12-06 首次 A* 实飞超时）。
+            twist.angular.z = yaw_rate_toward(
+                heading, bearing, gain=self._yaw_gain,
+                max_rate_rad_s=self._max_yaw_rate)
+            self._pub.publish(twist)
+            self.get_logger().info(
+                f'follower aligning error={math.degrees(error):.0f}° '
+                f'yaw_rate={twist.angular.z:.2f}',
+                throttle_duration_sec=1.0)
+            self._status_pub.publish(String(
+                data=f'aligning error_deg={math.degrees(error):.1f} '
+                     f'yaw_rate={twist.angular.z:.2f} index={command.index}'))
+            return
         safe = gate_candidate(command.east, command.north, heading_rad=heading,
                               forward_m=self._forward, left_m=self._left,
                               right_m=self._right, stop_m=self._stop,
                               left_known=self._left_known,
-                              right_known=self._right_known)
-        twist = Twist()
-        twist.linear.x = safe.east if not safe.blocked else 0.0
-        twist.linear.y = safe.north if not safe.blocked else 0.0
+                              right_known=self._right_known,
+                              forward_known=self._forward is not None,
+                              forward_unknown_blocks=self._forward_unknown_blocks)
+        # 只发布安全分量：gate 已把净空不足/未知的分量清零，
+        # 不要因为一个侧向分量未知就把前向也一起清零。
+        twist.linear.x = safe.east
+        twist.linear.y = safe.north
+        if moving:
+            twist.angular.z = yaw_rate_toward(
+                heading, bearing, gain=self._yaw_gain,
+                max_rate_rad_s=self._max_yaw_rate)
         self._pub.publish(twist)
         self.get_logger().info(
             f'follower path={len(self._path)} candidate=({twist.linear.x:.2f},{twist.linear.y:.2f}) '
-            f'blocked={safe.blocked} reason={safe.reason}', throttle_duration_sec=1.0)
+            f'vz={twist.linear.z:.2f} yaw_rate={twist.angular.z:.2f} '
+            f'blocked={safe.blocked} reason={safe.reason}',
+            throttle_duration_sec=1.0)
         self._status_pub.publish(String(
             data=f'candidate east={twist.linear.x:.2f} north={twist.linear.y:.2f} '
+                 f'up={twist.linear.z:.2f} yaw_rate={twist.angular.z:.2f} '
                  f'index={command.index} done={command.done} '
                  f'blocked={safe.blocked} reason={safe.reason}'))
 

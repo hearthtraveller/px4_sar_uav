@@ -63,7 +63,9 @@ def generate_launch_description():
         Node(package='px4_interface', executable='velocity_arbiter',
              name='velocity_arbiter', output='screen',
              parameters=[{
-                 'priority': 'avoid,vlm',
+                 'priority': 'astar,avoid,vlm',
+                 # A* offboard 的专用输入；没有 astar 发布者时不影响旧行为。
+                 'astar_topic': '/velocity_arbiter/astar_cmd',
                  # 输入话题必须与下面两个发布者的 velocity_topic 一致（否则仲裁器收不到，
                  # 速度指令会被直接丢掉——2026-10-14 实测踩过：0 个订阅者）
                  'avoid_topic': '/velocity_arbiter/avoid_cmd',

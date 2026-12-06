@@ -6,7 +6,9 @@ from planner.astar_velocity_bridge import bridge_allowed
 def _ok(**overrides):
     values = dict(enabled=True, allow_flight=True, armed=True, offboard=True, failsafe=False,
                   age_s=0.1, timeout_s=0.5, speed_mps=0.2,
-                  max_speed_mps=0.3, active_s=1.0, max_active_s=10.0)
+                  max_speed_mps=0.3, active_s=1.0, max_active_s=10.0,
+                  require_heartbeat=True, heartbeat_age_s=0.2,
+                  heartbeat_timeout_s=2.0)
     values.update(overrides)
     return bridge_allowed(**values)
 
@@ -27,3 +29,15 @@ def test_bridge_refuses_disabled_or_stale():
 def test_bridge_refuses_speed_and_duration():
     assert _ok(speed_mps=0.5)[1] == 'speed_limit'
     assert _ok(active_s=11.0)[1] == 'max_duration'
+
+
+def test_bridge_requires_mission_enable_and_no_collision():
+    assert _ok(mission_enable=False)[1] == 'mission_disabled'
+    assert _ok(collision=True)[1] == 'collision'
+
+
+def test_bridge_requires_fresh_task_heartbeat():
+    assert _ok(heartbeat_age_s=None)[1] == 'heartbeat_stale'
+    assert _ok(heartbeat_age_s=3.0)[1] == 'heartbeat_stale'
+    assert _ok(heartbeat_age_s=0.2)[1] == 'ok'
+    assert _ok(require_heartbeat=False, heartbeat_age_s=None)[1] == 'ok'

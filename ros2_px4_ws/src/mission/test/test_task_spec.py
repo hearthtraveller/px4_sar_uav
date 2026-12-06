@@ -46,6 +46,31 @@ def test_goto_beyond_geofence():
                Step('land', {})], geofence_radius_m=20.0).validate()
 
 
+def test_astar_step_accepts_short_goal():
+    spec = _spec([Step('takeoff', {}),
+                  Step('astar', {'east_m': 2.5, 'north_m': 0.0}),
+                  Step('land', {})]).validate()
+    assert spec.steps[1].type == 'astar'
+
+
+def test_astar_rejects_long_goal():
+    with pytest.raises(TaskError, match='astar.distance_m'):
+        _spec([Step('takeoff', {}),
+               Step('astar', {'east_m': 12.0, 'north_m': 0.0}),
+               Step('land', {})]).validate()
+
+
+def test_astar_rejects_tiny_goal_and_bad_timeout():
+    with pytest.raises(TaskError, match='astar.distance_m'):
+        _spec([Step('takeoff', {}),
+               Step('astar', {'east_m': 0.1}),
+               Step('land', {})]).validate()
+    with pytest.raises(TaskError, match='astar.timeout_s'):
+        _spec([Step('takeoff', {}),
+               Step('astar', {'east_m': 2.0, 'timeout_s': 120.0}),
+               Step('land', {})]).validate()
+
+
 def test_unknown_step_type():
     with pytest.raises(TaskError, match='类型未知'):
         _spec([Step('takeoff', {}), Step('teleport', {}), Step('land', {})]).validate()

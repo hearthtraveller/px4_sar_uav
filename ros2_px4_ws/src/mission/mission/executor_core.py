@@ -206,6 +206,13 @@ def step_timeout_s(spec_step, *, speed_mps: float, min_s: float = 15.0,
         return max(min_s, degrees / rate * 2.0 + extra_s)
     if kind == 'scan':
         return float(spec_step.params.get('seconds', 20.0)) + extra_s
+    if kind == 'astar':
+        requested = spec_step.params.get('timeout_s')
+        if requested is not None:
+            return float(requested)
+        distance = math.hypot(float(spec_step.params.get('east_m', 0.0)),
+                              float(spec_step.params.get('north_m', 0.0)))
+        return max(min_s, distance / max(speed_mps, 0.1) * 3.0 + extra_s)
     if kind == 'search':
         # 搜索整体由任务级 max_duration 兜底，这里给单点足够时间
         return max(min_s, 60.0)

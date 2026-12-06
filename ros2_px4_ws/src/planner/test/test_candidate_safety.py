@@ -26,3 +26,17 @@ def test_gate_allows_clear_forward():
                          left_m=2.0, right_m=2.0, stop_m=0.6)
     assert out.blocked is False
     assert out.east == pytest.approx(0.4)
+
+
+def test_gate_can_block_unknown_forward():
+    opted = gate_candidate(0.4, 0.0, heading_rad=0.0, forward_m=None,
+                           left_m=2.0, right_m=2.0, stop_m=0.6,
+                           forward_known=False, forward_unknown_blocks=True)
+    assert opted.blocked is True
+    assert opted.east == 0.0
+    assert 'forward_unknown' in opted.reason
+    legacy = gate_candidate(0.4, 0.0, heading_rad=0.0, forward_m=None,
+                            left_m=2.0, right_m=2.0, stop_m=0.6,
+                            forward_known=False)
+    assert legacy.blocked is False
+    assert legacy.east == pytest.approx(0.4)

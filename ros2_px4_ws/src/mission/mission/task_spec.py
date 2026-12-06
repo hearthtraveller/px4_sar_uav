@@ -43,9 +43,13 @@ YAW_RATE_MIN_DEG_S = 5.0
 YAW_RATE_MAX_DEG_S = 60.0
 SCAN_SECONDS_MIN = 1.0
 SCAN_SECONDS_MAX = 120.0
+ASTAR_MIN_DISTANCE_M = 0.5
+ASTAR_MAX_DISTANCE_M = 10.0
+ASTAR_TIMEOUT_MIN_S = 5.0
+ASTAR_TIMEOUT_MAX_S = 60.0
 
 STEP_TYPES = ('takeoff', 'goto', 'forward', 'search', 'yaw', 'scan', 'hover',
-              'land', 'return_home')
+              'astar', 'land', 'return_home')
 
 
 class TaskError(ValueError):
@@ -215,6 +219,20 @@ class TaskSpec:
         elif step.type == 'hover':
             _check_range('hover.seconds', float(p.get('seconds', 5.0)),
                          HOVER_MIN_S, HOVER_MAX_S)
+        elif step.type == 'astar':
+            east = float(p.get('east_m', 0.0))
+            north = float(p.get('north_m', 0.0))
+            distance = math.hypot(east, north)
+            _check_range('astar.distance_m', distance,
+                         ASTAR_MIN_DISTANCE_M, ASTAR_MAX_DISTANCE_M)
+            if (self.coordinate_frame == 'relative'
+                    and distance > self.geofence_radius_m):
+                raise TaskError(
+                    f'astar 目标距起飞点 {distance:.1f} m，超出围栏 '
+                    f'{self.geofence_radius_m:.1f} m')
+            if 'timeout_s' in p:
+                _check_range('astar.timeout_s', float(p['timeout_s']),
+                             ASTAR_TIMEOUT_MIN_S, ASTAR_TIMEOUT_MAX_S)
         return
 
     # ------------------------------------------------------------------
@@ -311,6 +329,9 @@ class TaskSpec:
                 parts.append(f'原地扫描 {step.params.get("seconds", 20):.0f} s')
             elif step.type == 'hover':
                 parts.append(f'悬停 {step.params.get("seconds", 5):.0f} s')
+            elif step.type == 'astar':
+                parts.append(f'A* 飞到 (东 {step.params.get("east_m", 0):+.1f}, '
+                             f'北 {step.params.get("north_m", 0):+.1f})')
             elif step.type == 'land':
                 parts.append('降落')
             elif step.type == 'return_home':

@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "source_text": "short A* offboard: 2.5 m northwest, explicit short-range test",
+  "altitude_m": 2.0,
+  "altitude_frame": "REL",
+  "max_speed_mps": 0.4,
+  "max_duration_s": 90.0,
+  "geofence_radius_m": 50.0,
+  "coordinate_frame": "relative",
+  "steps": [
+    {
+      "type": "takeoff",
+      "params": {
+        "altitude_m": 2.0
+      }
+    },
+    {
+      "type": "astar",
+      "params": {
+        "east_m": -1.8,
+        "north_m": 1.8,
+        "timeout_s": 30.0
+      }
+    },
+    {
+      "type": "hover",
+      "params": {
+        "seconds": 2.0
+      }
+    },
+    {
+      "type": "land",
+      "params": {}
+    }
+  ]
+}

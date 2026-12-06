@@ -88,6 +88,11 @@ class TaskExecutor(Node):
         self.declare_parameter('task_topic', '/mission/task')
         self.declare_parameter('status_topic', '/mission/status')
         self.declare_parameter('abort_topic', '~/abort')
+        self.declare_parameter('collision_topic', '/sensor/collision')
+        self.declare_parameter('collision_abort', True)
+        self.declare_parameter('astar_goal_topic', '/astar_planner/goal')
+        self.declare_parameter('astar_enable_topic', '/mission/astar_enable')
+        self.declare_parameter('astar_arrive_tol_m', 0.6)
         self.declare_parameter('command_topic', '/offboard_bridge/command')
         self.declare_parameter('target_topic', '/offboard_bridge/target_pose')
         self.declare_parameter('velocity_topic', '/offboard_bridge/velocity_setpoint')
@@ -392,6 +397,12 @@ class TaskExecutor(Node):
             merge_revisits=self._findings_merge_revisits)
         self._manual_override = False
         self._last_target_pose = None
+        self._astar_goal = None
+        self._astar_arrive_since = None
+        self._astar_active = False
+        self._collision_abort = bool(self.get_parameter('collision_abort').value)
+        self._astar_arrive_tol = float(
+            self.get_parameter('astar_arrive_tol_m').value)
         self._origin_enu = (0.0, 0.0, 0.0)
         self._ever_armed = False
         self._land_command_sent = False
@@ -418,6 +429,11 @@ class TaskExecutor(Node):
             PoseStamped, str(self.get_parameter('target_topic').value), 10)
         self._velocity_pub = self.create_publisher(
             Twist, str(self.get_parameter('velocity_topic').value), 10)
+        self._astar_goal_pub = self.create_publisher(
+            PoseStamped, str(self.get_parameter('astar_goal_topic').value), 10)
+        self._astar_enable_pub = self.create_publisher(
+            Bool, str(self.get_parameter('astar_enable_topic').value), 10)
+        self._publish_astar_enable(False)
         self._heartbeat_pub = self.create_publisher(
             String, str(self.get_parameter('heartbeat_topic').value), 10)
         self._status_pub = self.create_publisher(
@@ -431,6 +447,9 @@ class TaskExecutor(Node):
             String, str(self.get_parameter('task_topic').value), self._on_task, 10)
         self.create_subscription(
             Bool, str(self.get_parameter('abort_topic').value), self._on_abort, 10)
+        self.create_subscription(
+            Bool, str(self.get_parameter('collision_topic').value),
+            self._on_collision, 10)
         self.create_subscription(Empty, '/mission/cancel', self._on_cancel, 10)
         self.create_subscription(
             String, str(self.get_parameter('map_status_topic').value),
@@ -772,6 +791,15 @@ class TaskExecutor(Node):
             self.get_logger().error('收到 abort：立即收工降落')
             self._report('abort')
             self._begin_land()
+
+    def _on_collision(self, msg: Bool) -> None:
+        if not msg.data or not self._collision_abort:
+            return
+        if self._phase != PHASE_RUN:
+            return
+        self.get_logger().error('收到显著碰撞：中止任务并降落')
+        self._report('collision_abort')
+        self._abort('collision')
 
     def _on_map_status(self, msg: String) -> None:
         match = _CLEARANCE_RE.search(msg.data)
@@ -1175,6 +1203,32 @@ class TaskExecutor(Node):
             return
         self.get_logger().info(f'执行 step {index + 1}/{len(self._spec.steps)}：{step.type}')
         self._report('step', type=step.type, params=step.params)
+        if step.type == 'astar':
+            east = float(step.params.get('east_m', 0.0))
+            north = float(step.params.get('north_m', 0.0))
+            if self._spec.coordinate_frame == 'relative':
+                east += self._origin_enu[0]
+                north += self._origin_enu[1]
+            up = self._target_up_lcl()
+            self._astar_goal = (east, north, 0.0 if up is None else float(up))
+            self._step_target = self._astar_goal
+            self._astar_arrive_since = None
+            self._astar_active = True
+            self._publish_astar_goal(*self._astar_goal)
+            self._publish_astar_enable(True)
+            self._report(
+                'astar_goal', goal_enu=[round(float(v), 2)
+                                        for v in self._astar_goal],
+                distance_m=round(math.hypot(
+                    east - self._origin_enu[0],
+                    north - self._origin_enu[1]), 2),
+                timeout_s=round(self._step_timeout(step), 1))
+        else:
+            if self._astar_active:
+                self._publish_astar_enable(False)
+                self._astar_active = False
+            self._astar_goal = None
+            self._astar_arrive_since = None
         if step.type == 'search':
             self._search_acquire_started = False
             self._search_acquire_target = None
@@ -1320,6 +1374,8 @@ class TaskExecutor(Node):
             self._run_scan(step, position, now)
         elif step.type == 'hover':
             self._run_hover(step, position, now)
+        elif step.type == 'astar':
+            self._run_astar(step, position, now)
         elif step.type == 'search':
             self._run_search(position, now)
         elif step.type == 'return_home':
@@ -1624,6 +1680,40 @@ class TaskExecutor(Node):
         seconds = float(step.params.get('seconds', 5.0))
         if now - self._step_started >= seconds:
             self._advance_step()
+
+    def _run_astar(self, step, position, now) -> None:
+        """A* 外部链路接管：本节点只发 goal/enable，不发布 target/velocity。
+
+        完成判据用 PX4 位置与 goal 的距离；桥/follower 的真实 Path 与 allowed
+        状态由它们自己的 status 记录。超时/碰撞/围栏仍由任务层兜底。
+        """
+        if self._astar_goal is None:
+            return
+        if not inside_geofence(
+                (self._astar_goal[0], self._astar_goal[1], 0.0),
+                self._origin_enu, self._spec.geofence_radius_m, margin_m=0.0):
+            self._report('astar_goal_out_of_geofence',
+                         goal_enu=[round(float(v), 2)
+                                   for v in self._astar_goal])
+            self._abort('astar_goal_out_of_geofence')
+            return
+        distance = math.hypot(
+            float(position[0]) - float(self._astar_goal[0]),
+            float(position[1]) - float(self._astar_goal[1]))
+        if distance <= self._astar_arrive_tol:
+            if self._astar_arrive_since is None:
+                self._astar_arrive_since = now
+            elif now - self._astar_arrive_since >= 1.0:
+                self._publish_astar_enable(False)
+                self._astar_active = False
+                self._report('astar_done',
+                             goal_enu=[round(float(v), 2)
+                                       for v in self._astar_goal],
+                             distance_m=round(distance, 2),
+                             elapsed_s=round(now - self._step_started, 2))
+                self._advance_step()
+            return
+        self._astar_arrive_since = None
 
     def _run_transit(self, position, now) -> None:
         if not self._search_wps or self._transit_up_lcl is None:
@@ -2096,6 +2186,23 @@ class TaskExecutor(Node):
         msg.angular.z = float(yaw_rate)
         self._velocity_pub.publish(msg)
 
+    def _publish_astar_enable(self, enabled: bool) -> None:
+        if self._dry_run:
+            return
+        self._astar_enable_pub.publish(Bool(data=bool(enabled)))
+
+    def _publish_astar_goal(self, east: float, north: float, up: float) -> None:
+        if self._dry_run:
+            return
+        msg = PoseStamped()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'map'
+        msg.pose.position.x = float(east)
+        msg.pose.position.y = float(north)
+        msg.pose.position.z = float(up)
+        msg.pose.orientation.w = 1.0
+        self._astar_goal_pub.publish(msg)
+
     def _stop_velocity(self) -> None:
         self._publish_velocity(0.0, 0.0, 0.0)
 
@@ -2169,6 +2276,9 @@ class TaskExecutor(Node):
     def _begin_land(self) -> None:
         if self._phase in (PHASE_LAND, PHASE_DONE):
             return
+        if self._astar_active:
+            self._publish_astar_enable(False)
+            self._astar_active = False
         self._stop_velocity()
         self._land_command_sent = False
         self._enter(PHASE_LAND)

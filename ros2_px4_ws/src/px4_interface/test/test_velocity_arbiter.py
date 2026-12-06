@@ -72,6 +72,26 @@ def test_missing_source_is_skipped():
     assert velocity == (1.0, 0.0, 0.0)
 
 
+def test_astar_source_wins_when_fresh():
+    """A* offboard 期间 astar 源优先；退出后自然回落到 avoid/vlm。"""
+    now = 100.0
+    sources = {
+        'astar': _fresh((0.2, 0.1, 0.0), now=now),
+        'avoid': _fresh((0.0, -0.5, 0.0), now=now),
+        'vlm': _fresh((1.0, 0.0, 0.0), now=now),
+    }
+    name, velocity, _ = select_command(
+        sources, now, priority=('astar', 'avoid', 'vlm'))
+    assert name == 'astar'
+    assert velocity == (0.2, 0.1, 0.0)
+    stale = {'astar': _fresh((0.2, 0.1, 0.0), now=now - 2.0),
+             'avoid': _fresh((0.0, -0.5, 0.0), now=now)}
+    name, velocity, _ = select_command(
+        stale, now, priority=('astar', 'avoid', 'vlm'))
+    assert name == 'avoid'
+    assert velocity == (0.0, -0.5, 0.0)
+
+
 @pytest.mark.parametrize('age,expected', [
     (DEFAULT_TIMEOUTS['avoid'] - 0.01, 'avoid'),   # 刚好新鲜
     (DEFAULT_TIMEOUTS['avoid'] + 0.01, None),      # 刚好过期

@@ -19,7 +19,9 @@ class SafeVelocity:
 def gate_candidate(east, north, *, heading_rad: float,
                    forward_m=None, left_m=None, right_m=None,
                    stop_m: float = 0.6,
-                   left_known: bool = True, right_known: bool = True):
+                   left_known: bool = True, right_known: bool = True,
+                   forward_known: bool = True,
+                   forward_unknown_blocks: bool = False):
     e = float(east)
     n = float(north)
     c = math.cos(heading_rad)
@@ -28,7 +30,11 @@ def gate_candidate(east, north, *, heading_rad: float,
     left = -e * s + n * c
     blocked = False
     reasons = []
-    if forward_m is not None and float(forward_m) <= float(stop_m) and forward > 1e-6:
+    if not forward_known and forward > 1e-6 and forward_unknown_blocks:
+        forward = 0.0
+        blocked = True
+        reasons.append('forward_unknown')
+    elif forward_m is not None and float(forward_m) <= float(stop_m) and forward > 1e-6:
         forward = 0.0
         blocked = True
         reasons.append('forward')
