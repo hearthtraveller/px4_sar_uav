@@ -8,17 +8,23 @@ from std_msgs.msg import String
 from geometry_msgs.msg import PoseStamped
 
 
+def _json_or_raw(msg):
+    try:
+        return json.loads(msg.data)
+    except json.JSONDecodeError:
+        return {'raw': msg.data}
+
+
 class PerceptionLogger(Node):
     def __init__(self):
         super().__init__('perception_flight_logger')
         self.create_subscription(String, '/perception/health', self._on_health, 10)
         self.create_subscription(PoseStamped, '/perception/best', self._on_best, 10)
+        self.create_subscription(String, '/perception/best_meta', self._on_best_meta, 10)
+        self.create_subscription(String, '/perception/tracks', self._on_tracks, 10)
 
     def _on_health(self, msg):
-        try:
-            data = json.loads(msg.data)
-        except json.JSONDecodeError:
-            data = {'raw': msg.data}
+        data = _json_or_raw(msg)
         print(json.dumps({'wall': round(time.time(), 3), 'topic': 'health',
                           'data': data}, ensure_ascii=False), flush=True)
 
@@ -29,6 +35,16 @@ class PerceptionLogger(Node):
                           'x': round(msg.pose.position.x, 3),
                           'y': round(msg.pose.position.y, 3),
                           'z': round(msg.pose.position.z, 3)}), flush=True)
+
+    def _on_best_meta(self, msg):
+        data = _json_or_raw(msg)
+        print(json.dumps({'wall': round(time.time(), 3), 'topic': 'best_meta',
+                          'data': data}, ensure_ascii=False), flush=True)
+
+    def _on_tracks(self, msg):
+        data = _json_or_raw(msg)
+        print(json.dumps({'wall': round(time.time(), 3), 'topic': 'tracks',
+                          'data': data}, ensure_ascii=False), flush=True)
 
 
 def main():

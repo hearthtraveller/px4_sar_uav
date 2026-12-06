@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from perception.detectors import Detection
-from perception.tracking import TargetTracker, bbox_iou
+from perception.tracking import TargetTracker, bbox_iou, label_matches
 
 
 def _det(x1=0.0, y1=0.0, x2=10.0, y2=20.0, score=0.5, label='target'):
@@ -73,3 +73,19 @@ def test_to_dict_reports_confirmed():
     assert payload['confirmed'] is True
     assert payload['world_enu'] == [1.0, 2.0, 3.0]
     assert payload['hits'] == 2
+
+
+def test_different_labels_do_not_merge():
+    tracker = TargetTracker(gate_m=2.0)
+    tracker.update([_det(label='orange ball')], 0.0, [[1.0, 2.0, 0.0]])
+    tracks = tracker.update([_det(label='cone')], 0.5, [[1.0, 2.0, 0.0]])
+    assert len(tracks) == 2
+    assert {track.label for track in tracks} == {'orange ball', 'cone'}
+
+
+def test_label_matches_prefix_and_empty():
+    assert label_matches('orange ball', 'orange ball')
+    assert label_matches('orange ball', 'orange')
+    assert label_matches('cone', 'cone')
+    assert not label_matches('cone', 'orange')
+    assert label_matches('anything', '')

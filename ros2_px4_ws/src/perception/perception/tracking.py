@@ -13,6 +13,15 @@ from dataclasses import dataclass, field
 import numpy as np
 
 
+def label_matches(label, selected) -> bool:
+    """label 选择：支持 'orange' 匹配 'orange ball'。"""
+    label = str(label or '').strip().lower()
+    selected = str(selected or '').strip().lower()
+    if not selected:
+        return True
+    return label == selected or selected in label or label in selected
+
+
 def bbox_iou(a, b) -> float:
     ax1, ay1, ax2, ay2 = a
     bx1, by1, bx2, by2 = b
@@ -127,6 +136,11 @@ class TargetTracker:
         best_metric = None
         for track in self._tracks:
             if track.track_id in used:
+                continue
+            # 不同 label 不合并：多 prompt 时 orange/cone 可能在同一世界点
+            # 附近同时被误检，必须保持独立 track。
+            if (str(track.label).strip().lower()
+                    != str(detection.label).strip().lower()):
                 continue
             if track.world is not None and world is not None:
                 distance = float(np.linalg.norm(np.asarray(world, dtype=float) - track.world))

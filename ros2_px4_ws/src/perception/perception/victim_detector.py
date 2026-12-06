@@ -33,7 +33,7 @@ from .detectors import filter_detection_gates, make_detector
 from .geometry import (CameraIntrinsics, depth_bbox_mode, depth_patch_median,
                        pixel_to_body_flu, pixel_to_world_enu, scale_pixel)
 from .qwen_verify import crop_bgr_to_jpeg, crop_bounds, verify_crop
-from .tracking import TargetTracker
+from .tracking import TargetTracker, label_matches
 
 
 def _msg_stamp(msg) -> float:
@@ -99,6 +99,8 @@ class VictimDetector(Node):
         self.declare_parameter('h_min_area', 120.0)   # 像素→世界点所需的最小 bbox 面积
         # --- 开放词表 DINO backend ---
         self.declare_parameter('target_prompt', '')
+        self.declare_parameter('target_prompts', '')
+        self.declare_parameter('best_label', '')
         self.declare_parameter('dino_url', 'http://127.0.0.1:18082/detect')
         self.declare_parameter('dino_box_threshold', 0.4)
         self.declare_parameter('dino_text_threshold', 0.25)
@@ -142,6 +144,15 @@ class VictimDetector(Node):
         self._max_depth = float(self.get_parameter('max_depth_m').value)
         self._h_min_area = float(self.get_parameter('h_min_area').value)
         self._label = str(self.get_parameter('label').value)
+        raw_prompts = str(self.get_parameter('target_prompts').value).strip()
+        prompts = [part.strip() for part in raw_prompts.split(',')
+                   if part.strip()]
+        if not prompts:
+            single = str(self.get_parameter('target_prompt').value).strip()
+            prompts = [single] if single else []
+        self._target_prompts = prompts
+        self._best_label = str(self.get_parameter('best_label').value).strip()
+        self._detectors = []
         self._confirm_hits = max(int(self.get_parameter('track_confirm_hits').value), 1)
         self._tracker = TargetTracker(
             gate_m=float(self.get_parameter('track_gate_m').value),
@@ -264,7 +275,22 @@ class VictimDetector(Node):
             'timeout_s': float(self.get_parameter('dino_timeout_s').value),
         }
         try:
-            return make_detector(kind, **kwargs)
+            if kind == 'dino':
+                if not self._target_prompts:
+                    raise ValueError('dino 需要 target_prompt/target_prompts')
+                detectors = []
+                for prompt in self._target_prompts:
+                    item = dict(kwargs)
+                    item['prompt'] = prompt
+                    detectors.append(make_detector('dino', **item))
+                self._detectors = detectors
+                return detectors[0]
+            if len(self._target_prompts) > 1:
+                self.get_logger().warn(
+                    f'多 prompt 仅 dino 支持；{kind} 只用第一个 prompt')
+            detector = make_detector(kind, **kwargs)
+            self._detectors = [detector]
+            return detector
         except ImportError as exc:
             raise SystemExit(
                 f'检测器 {kind!r} 需要 OpenCV/PIL，但 import 失败：{exc}\n'
@@ -390,13 +416,20 @@ class VictimDetector(Node):
 
         self._frames += 1
         self._last_image_monotonic = now
-        try:
-            raw = self._detector.detect(image)
-        except Exception as exc:  # noqa: BLE001 - 网络/服务异常不应杀死节点
-            self.get_logger().warn(f'检测失败：{type(exc).__name__}: {exc}',
-                                   throttle_duration_sec=2.0)
-            return
-        self._dino_latency_ms = getattr(self._detector, 'last_latency_ms', None)
+        raw = []
+        latencies = []
+        for detector in self._detectors:
+            try:
+                raw.extend(detector.detect(image))
+                latency = getattr(detector, 'last_latency_ms', None)
+                if latency is not None:
+                    latencies.append(float(latency))
+            except Exception as exc:  # noqa: BLE001 - 单个 prompt 失败不影响其他
+                self.get_logger().warn(
+                    f'检测失败（{detector.__class__.__name__}）：'
+                    f'{type(exc).__name__}: {exc}',
+                    throttle_duration_sec=2.0)
+        self._dino_latency_ms = max(latencies) if latencies else None
 
         # 先做几何合理性门：拒绝贴边 / 整面墙 / 极端长宽比。
         raw, rejected = filter_detection_gates(
@@ -530,15 +563,27 @@ class VictimDetector(Node):
                     self._verify_track(image, track, detection,
                                        depth_img, depth_size,
                                        position_enu, heading_enu, pose_fresh)
-        confirmed = [t for t in fresh_confirmed
-                     if t.track_id not in self._rejected_tracks]
+        confirmed_all = [t for t in fresh_confirmed
+                         if t.track_id not in self._rejected_tracks]
+        confirmed = confirmed_all
+        label_filtered = 0
+        if self._best_label:
+            confirmed = [t for t in confirmed_all
+                         if label_matches(t.label, self._best_label)]
+            label_filtered = len(confirmed_all) - len(confirmed)
         if confirmed:
             best_track = max(confirmed, key=lambda t: (t.score, t.hits))
             self._publish_track(best_track, msg.header.stamp)
             self.get_logger().info(
                 f'确认目标 track={best_track.track_id} hits={best_track.hits} '
+                f'label={best_track.label} '
                 f'world={[round(float(c), 2) for c in best_track.world]}',
                 throttle_duration_sec=1.0)
+        elif label_filtered:
+            self.get_logger().info(
+                f'confirmed track 不属于 selected label '
+                f'{self._best_label!r}，不发布 best',
+                throttle_duration_sec=2.0)
         elif fresh_confirmed:
             self.get_logger().warn(
                 f'confirmed track 被语义复核拒绝：'
@@ -579,9 +624,10 @@ class VictimDetector(Node):
                 margin_ratio=self._verify_margin,
                 quality=self._verify_quality,
                 upscale_min_px=self._verify_upscale)
+            verify_target = str(detection.label or self.get_parameter(
+                'target_prompt').value)
             result = verify_crop(
-                self._qwen_url, jpeg,
-                str(self.get_parameter('target_prompt').value),
+                self._qwen_url, jpeg, verify_target,
                 timeout_s=self._qwen_timeout)
         except Exception as exc:  # noqa: BLE001 - 复核服务异常 fail-open
             self._verify_counts['error'] += 1
@@ -720,6 +766,8 @@ class VictimDetector(Node):
             'state': state,
             'detector': self._detector.__class__.__name__,
             'target_prompt': str(self.get_parameter('target_prompt').value),
+            'target_prompts': list(self._target_prompts),
+            'best_label': self._best_label,
             'frame_age_s': (None if frame_age is None else round(frame_age, 2)),
             'last_detection_age_s': (None if detection_age is None
                                      else round(detection_age, 2)),

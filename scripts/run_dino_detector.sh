@@ -6,6 +6,9 @@
 #   scripts/run_dino_detector.sh "cone" 0.4 0.3
 #
 # 环境变量：
+#   TARGET_PROMPTS    逗号分隔的多个 prompt，例如 "orange ball,cone"；
+#                     设置后覆盖第一个参数，每个 prompt 独立跑 DINO
+#   BEST_LABEL        /perception/best 只发布该 label（空=最高分）
 #   DINO_URL          默认 http://127.0.0.1:18082/detect
 #   MIN_SCORE         默认 0.4
 #   BOX_THRESHOLD     默认 0.4（传给 DINO）
@@ -23,6 +26,8 @@ _dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${_dir}/env.sh" >/dev/null 2>&1
 
 prompt="${1:-orange ball}"
+target_prompts="${TARGET_PROMPTS:-${prompt}}"
+best_label="${BEST_LABEL:-}"
 min_score="${2:-${MIN_SCORE:-0.4}}"
 box_threshold="${3:-${BOX_THRESHOLD:-0.4}}"
 dino_url="${DINO_URL:-http://127.0.0.1:18082/detect}"
@@ -34,6 +39,8 @@ qwen_timeout="${QWEN_TIMEOUT:-3.0}"
 exec ros2 run perception victim_detector --ros-args \
   -p detector:=dino \
   -p target_prompt:="${prompt}" \
+  -p target_prompts:="${target_prompts}" \
+  -p best_label:="${best_label}" \
   -p dino_url:="${dino_url}" \
   -p min_score:="${min_score}" \
   -p dino_box_threshold:="${box_threshold}" \
