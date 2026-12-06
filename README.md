@@ -36,6 +36,7 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 > A* 中距离扩展：现有场景 **5 m 1/1 + 8 m 1/1**（距目标 0.33/0.26 m）。
 > SAR 搜索基线：现有场景 **cone 3/3 + orange 3/3**，搜索 6/6 航点、
 > 下视覆盖 64/64（100%）、真实代理目标 finding + revisit，无 abort/碰撞。
+> SAR 区域扩展：**6×6 m 3/3（144/144）+ 8×8 m 3/3（256/256）**，覆盖 100%。
 > 未完成：人员检测、真实移动物体、多目标搜索、>10 m/动态障碍 A*、真机
 > 场景未改动，A* 桥默认关闭。
 
@@ -374,6 +375,8 @@ python3 scripts/flight_supervisor.py --ros-args -p timeout_s:=10.0 -p arm_grace_
 # 3 轮 cone / 3 轮 orange；runner 自动重启检测器并保存报告/findings/heatmap
 scripts/run_sar_baseline.sh cone 3
 scripts/run_sar_baseline.sh orange 3
+scripts/run_sar_baseline.sh area6 3
+scripts/run_sar_baseline.sh area8 3
 ```
 
 目标高度门由 runner 设置：cone 3.0 m、orange 5.5 m；
@@ -469,7 +472,8 @@ A* offboard：短程 2.55 m 正常 1/1 + 碰撞注入 1/1；
              中距离 5 m / 8 m 各 1/1；长距离/动态障碍未做
 local_map 高度/净空：仍有不可靠性
 SAR 闭环：现有场景代理目标基线 cone 3/3 + orange 3/3；
-          人员检测/移动目标/多目标/大范围搜索未做
+          区域扩展 6×6 / 8×8 cone 各 3/3；
+          人员检测/移动目标/多目标/多房间未做
 ```
 
 不要引用以下旧结论：
@@ -504,11 +508,12 @@ SAR 闭环：现有场景代理目标基线 cone 3/3 + orange 3/3；
 - 桥保持默认关闭；
 - 剩余：>10 m/多房间、动态障碍、真机。
 
-### P3：搜索/SAR（代理目标基线已完成）
+### P3：搜索/SAR（代理目标基线 + 区域扩展已完成）
 
-- 现有场景 4×4 m 搜索 + 360° scan：cone 3/3 + orange 3/3；
-- 下视覆盖 64/64（100%）、findings 持久化；
-- 剩余：人员检测、移动目标、多目标搜索、>8 m 区域、复杂遮挡。
+- 4×4 m：cone 3/3 + orange 3/3，覆盖 64/64；
+- 6×6 m：cone 3/3，覆盖 144/144；
+- 8×8 m：cone 3/3，覆盖 256/256；
+- 剩余：人员检测、移动目标、多目标搜索、多房间/复杂遮挡。
 
 ### P4：多目标/动态/人员
 
@@ -530,12 +535,14 @@ SAR 闭环：现有场景代理目标基线 cone 3/3 + orange 3/3；
 - [docs/PLAN_P0_ASTAR_OFFBOARD.md](docs/PLAN_P0_ASTAR_OFFBOARD.md) — 短程 A* offboard 计划
 - [docs/PLAN_P2_ASTAR_RANGE.md](docs/PLAN_P2_ASTAR_RANGE.md) — A* 5 m/8 m 扩展计划
 - [docs/PLAN_P3_SAR_BASELINE.md](docs/PLAN_P3_SAR_BASELINE.md) — SAR 代理目标基线计划
+- [docs/PLAN_P3_SAR_AREA.md](docs/PLAN_P3_SAR_AREA.md) — SAR 6×6 / 8×8 区域扩展计划
 - [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md) — 实飞/稳定性证据
 - [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md) — 重捕获证据
 - [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md) — 多目标证据
 - [docs/VERIFICATION_20261206_ASTAR.md](docs/VERIFICATION_20261206_ASTAR.md) — 短程 A* offboard 证据
 - [docs/VERIFICATION_20261206_ASTAR_RANGE.md](docs/VERIFICATION_20261206_ASTAR_RANGE.md) — A* 5 m/8 m 证据
 - [docs/VERIFICATION_20261206_SAR.md](docs/VERIFICATION_20261206_SAR.md) — SAR 代理目标基线证据
+- [docs/VERIFICATION_20261206_SAR_AREA.md](docs/VERIFICATION_20261206_SAR_AREA.md) — SAR 6×6 / 8×8 证据
 - [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) — 未决项
 - [CHANGELOG.md](CHANGELOG.md) — 变更历史
 

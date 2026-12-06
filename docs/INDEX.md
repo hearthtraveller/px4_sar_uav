@@ -22,6 +22,8 @@
 | [VERIFICATION_20261206_ASTAR_RANGE.md](VERIFICATION_20261206_ASTAR_RANGE.md) | 2026-12-06 A* 5 m/8 m 证据 |
 | [PLAN_P3_SAR_BASELINE.md](PLAN_P3_SAR_BASELINE.md) | 2026-12-06 SAR 代理目标基线计划 |
 | [VERIFICATION_20261206_SAR.md](VERIFICATION_20261206_SAR.md) | 2026-12-06 SAR cone/orange 3/3 证据 |
+| [PLAN_P3_SAR_AREA.md](PLAN_P3_SAR_AREA.md) | 2026-12-06 SAR 6×6/8×8 区域扩展计划 |
+| [VERIFICATION_20261206_SAR_AREA.md](VERIFICATION_20261206_SAR_AREA.md) | 2026-12-06 SAR 6×6/8×8 3/3 证据 |
 | [RESULTS.md](RESULTS.md) | 能力矩阵、真机证据、测试数；A* Path 节点 |
 | [DEMO.md](DEMO.md) | 当前推荐 demo/入口 + 历史步骤 |
 | [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | 未决/已拍板/已关闭 |
@@ -45,7 +47,8 @@
   碰撞注入 **1/1**（task abort + 桥闭锁 + land）。
   A* 中距离：**5 m 1/1（0.33 m）+ 8 m 1/1（0.26 m）**，现有场景无改。
   SAR 代理目标基线：**cone 3/3 + orange 3/3**，搜索 6/6、覆盖 64/64（100%）。
-  下一步人员检测、移动目标、多目标搜索、>10 m/多房间 A*。
+  SAR 区域扩展：**6×6 cone 3/3（144/144）+ 8×8 cone 3/3（256/256）**。
+  下一步人员检测、移动目标、多目标搜索、多房间 A*。
 - `local_map` 高度层/净空仍有不可靠性。
 - A* 仅到 8 m SITL；SAR 仅代理目标/静态/4×4 m 区域。
 - 旧场景 search/SAR 数字不能沿用；场景已重置。
@@ -78,6 +81,8 @@
   路径高度带无障碍，验证距离/跟随/安全门，不是强绕障。
 - **P3 SAR 代理目标基线**：4×4 m 搜索 + 360° scan，cone 3/3 + orange 3/3；
   下视覆盖 64/64（100%），真实 finding + revisit，无 abort/碰撞。
+- **P3.1 SAR 区域扩展**：6×6 m cone 3/3（144/144 覆盖）、
+  8×8 m cone 3/3（256/256 覆盖）；无 abort/碰撞。
 - **测试**：385 passed / 2 skipped（全仓）。
 
 ## 历史/背景文档（保留，不作为当前结论）

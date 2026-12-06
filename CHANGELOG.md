@@ -1,3 +1,22 @@
+## [2026-12-06] SAR 区域扩展 6×6 / 8×8 m（现有场景）
+
+- 新增 `examples/tasks/sar_area6_cone.json`、`sar_area8_cone.json`；
+- `run_sar_baseline.sh` 支持 `area6` / `area8`，每轮自动重启检测器并保存
+  报告/findings/heatmap；
+- `local_map_extent=12 m`（ROS 参数，不改场景）；search timeout 260/320 s；
+- 结果：
+  - 6×6 m：cone **3/3**，8/8 航点，覆盖 **144/144（100%）**，
+    finding + revisit；
+  - 8×8 m：cone **3/3**，10/10 航点，覆盖 **256/256（100%）**，
+    finding（scan 未额外生成 revisit，记录为观察项）；
+  - 无 abort / 显著碰撞；
+- 场景未改动，未使用物体坐标；目标仍为代理目标；
+- 单测 **385 passed / 2 skipped**；证据
+  `docs/VERIFICATION_20261206_SAR_AREA.md`、计划
+  `docs/PLAN_P3_SAR_AREA.md`、`logs/stability/sar_area_20261206_final/`。
+
+---
+
 ## [2026-12-06] SAR 代理目标基线 cone 3/3 + orange 3/3（现有场景）
 
 - 新增 `examples/tasks/sar_baseline_cone.json`、

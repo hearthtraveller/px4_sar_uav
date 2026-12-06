@@ -4,8 +4,8 @@
 > 项目：ROS 2 + PX4 + AirSim + VLM 的视觉搜索导航原型
 > 当前测试：**385 passed / 2 skipped**（全仓，2026-12-06 实测）
 > 当前状态：服务端 VLM 与 UE/AirSim 已启动；本地飞行栈已停；场景未改动、工作区干净。
-> 下次入口：人员检测、移动目标、多目标搜索、>10 m/多房间 A*；
-> 重捕获 2/2、多目标 prompt 2/2、A* 2.55/5/8 m、SAR cone/orange 3/3 已完成。
+> 下次入口：人员检测、移动目标、多目标搜索、多房间 A*；
+> 重捕获 2/2、多目标 prompt 2/2、A* 2.55/5/8 m、SAR 4×4/6×6/8×8 已完成。
 
 ---
 
@@ -64,6 +64,10 @@ bash scripts/bringup_legacy.sh with_detector:=true \
   cone 3/3 + orange 3/3；下视覆盖 64/64（100%），真实 finding + revisit，
   无 abort/碰撞。修复假目标高度门、跨 step 身份、search timeout、
   空 best_label。证据 `docs/VERIFICATION_20261206_SAR.md`。
+- **2026-12-06 SAR 区域扩展**：6×6 m cone 3/3（8 航点、144/144 覆盖）、
+  8×8 m cone 3/3（10 航点、256/256 覆盖）；无 abort/碰撞。
+  8×8 scan 未额外生成 revisit，记录为观察项。证据
+  `docs/VERIFICATION_20261206_SAR_AREA.md`。
 - 重捕获证据：`docs/VERIFICATION_20261206_REACQUIRE.md`。
 - 样本仍小：连续 6/6 + 重捕获 2/2 + 多目标 2/2 + A* 2.55/5/8 m +
   SAR cone/orange 3/3；不能外推为全场景稳定。
@@ -76,12 +80,14 @@ bash scripts/bringup_legacy.sh with_detector:=true \
   [docs/PLAN_P0_ASTAR_OFFBOARD.md](docs/PLAN_P0_ASTAR_OFFBOARD.md)、
   [docs/PLAN_P2_ASTAR_RANGE.md](docs/PLAN_P2_ASTAR_RANGE.md)、
   [docs/PLAN_P3_SAR_BASELINE.md](docs/PLAN_P3_SAR_BASELINE.md)、
+  [docs/PLAN_P3_SAR_AREA.md](docs/PLAN_P3_SAR_AREA.md)、
   [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md)、
   [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md)、
   [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md)、
   [docs/VERIFICATION_20261206_ASTAR.md](docs/VERIFICATION_20261206_ASTAR.md)、
   [docs/VERIFICATION_20261206_ASTAR_RANGE.md](docs/VERIFICATION_20261206_ASTAR_RANGE.md)、
-  [docs/VERIFICATION_20261206_SAR.md](docs/VERIFICATION_20261206_SAR.md)。
+  [docs/VERIFICATION_20261206_SAR.md](docs/VERIFICATION_20261206_SAR.md)、
+  [docs/VERIFICATION_20261206_SAR_AREA.md](docs/VERIFICATION_20261206_SAR_AREA.md)。
 
 ### 0.3 本项目的定位
 
@@ -104,6 +110,7 @@ bash scripts/bringup_legacy.sh with_detector:=true \
 真实移动物体
 人员检测
 多目标 SAR
+多房间/复杂遮挡搜索
 真机
 完整 SAR 闭环（代理目标基线已完成）
 ```
@@ -660,11 +667,12 @@ python3 -m pytest -q ros2_px4_ws/src
 - 桥保持默认关闭；
 - 剩余：>10 m/多房间、动态障碍、真机。
 
-### P3：搜索/SAR（代理目标基线已完成）
+### P3：搜索/SAR（代理目标基线 + 区域扩展已完成）
 
-- 现有场景 4×4 m 搜索 + 360° scan：cone 3/3 + orange 3/3；
-- 下视覆盖 64/64（100%）、findings 持久化；
-- 剩余：人员检测、移动目标、多目标搜索、>8 m 区域、复杂遮挡。
+- 4×4 m：cone 3/3 + orange 3/3，覆盖 64/64；
+- 6×6 m：cone 3/3，覆盖 144/144；
+- 8×8 m：cone 3/3，覆盖 256/256；
+- 剩余：人员检测、移动目标、多目标搜索、多房间/复杂遮挡。
 
 ### P4：多目标/动态物体
 

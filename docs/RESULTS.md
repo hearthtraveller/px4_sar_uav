@@ -18,12 +18,14 @@
 > A* 中距离 **5 m 1/1 + 8 m 1/1**（距目标 0.33/0.26 m），现有场景无改。
 > SAR 代理目标基线 **cone 3/3 + orange 3/3**：搜索 6/6、覆盖 64/64（100%）、
 > 真实 finding + revisit，无 abort/碰撞；现有场景无改。
+> SAR 区域扩展 **6×6 m cone 3/3（144/144）+ 8×8 m cone 3/3（256/256）**。
 > 详见 [VERIFICATION_20261205.md](VERIFICATION_20261205.md)、
 > [VERIFICATION_20261206_REACQUIRE.md](VERIFICATION_20261206_REACQUIRE.md)、
 > [VERIFICATION_20261206_MULTITARGET.md](VERIFICATION_20261206_MULTITARGET.md)、
 > [VERIFICATION_20261206_ASTAR.md](VERIFICATION_20261206_ASTAR.md)、
 > [VERIFICATION_20261206_ASTAR_RANGE.md](VERIFICATION_20261206_ASTAR_RANGE.md)、
-> [VERIFICATION_20261206_SAR.md](VERIFICATION_20261206_SAR.md)。
+> [VERIFICATION_20261206_SAR.md](VERIFICATION_20261206_SAR.md)、
+> [VERIFICATION_20261206_SAR_AREA.md](VERIFICATION_20261206_SAR_AREA.md)。
 
 > 这份文档只回答一个问题：**哪些能力是真的跑过的，证据在哪里，哪些还没有。**
 > 规划与架构见 [README.md](../README.md)，逐条变更见 [CHANGELOG.md](../CHANGELOG.md)，
@@ -101,6 +103,7 @@
 | area 编译期边界 | ⚠️ 部分完成（编译器侧已落地；权威地图来源待定、顶点级检查、边相交不拒绝） | `map_boundary` inclusion / `keepout_polygons` exclusion；`ERROR_TARGET_OUTSIDE_MAP` / `ERROR_TARGET_IN_KEEPOUT`；缺失边界跳过 |
 | SAR Demo v0（代理目标） | ⚠️ 2/3 命中（历史） | 历史3轮 2/3；当前场景 geofence50 + search 航向对齐 + search detour 两次后仍被北墙 clearance_blocked，未计入；**非人员检测** |
 | SAR 代理目标基线（2026-12-06） | ✅ cone 3/3 + orange 3/3 | 4×4 m 搜索 6/6 + 360° scan；下视覆盖 64/64（100%）；真实 finding + revisit；无 abort/碰撞；目标高度门 cone 3.0/orange 5.5；**非人员检测** |
+| SAR 区域扩展（2026-12-06） | ✅ 6×6 3/3 + 8×8 3/3 | cone；8/10 航点；覆盖 144/144、256/256（100%）；真实 finding；无 abort/碰撞；现有场景无改 |
 | LightNav grounding 基线 | ⚠️ 基线 | 5 帧×3 次：122–164 ms；平均指向误差 0.456、范围 0.195–0.794；不是目标级 grounding |
 | Qwen3-VL-8B grounding | ✅ 离线 | 同 5 帧：EN/ZH 15/15 可解析；平均误差 0.026/0.030；稳态约 470 ms；未接飞控 |
 | Qwen one-shot go_to | ✅ 真机 | 目标 (28.43,32.53)，实际 (28.65,32.39)，误差≈0.27 m；一次 detour、无 abort、landed；**非视觉伺服** |

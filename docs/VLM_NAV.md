@@ -149,7 +149,7 @@ local_map 高度/净空：仍有不可靠性
 A* 执行/offboard：2.55 m 正常 1/1 + 碰撞注入 1/1；5 m/8 m 各 1/1；
                   >10 m/多房间/动态障碍未做；桥默认关闭
 SAR 代理目标基线：cone 3/3 + orange 3/3；4×4 m 搜索 + 360° scan，
-                  下视覆盖 100%；人员/移动/多目标未做
+                  下视覆盖 100%；6×6/8×8 cone 各 3/3；人员/移动/多目标未做
 ```
 
 2026-12-04 检测链路变化见 [PLAN_P0_PERCEPTION.md](PLAN_P0_PERCEPTION.md)：
@@ -171,6 +171,8 @@ acquire 中停检测器 12 s → `acquire_target_lost` → 扫描中重启 →
 5 m/8 m 各 1/1，现有场景无改。
 SAR 基线见 [VERIFICATION_20261206_SAR.md](VERIFICATION_20261206_SAR.md)：
 4×4 m 搜索 + 360° scan，cone 3/3 + orange 3/3，覆盖 64/64（100%）。
+区域扩展见 [VERIFICATION_20261206_SAR_AREA.md](VERIFICATION_20261206_SAR_AREA.md)：
+6×6 m / 8×8 m cone 各 3/3，覆盖 144/144、256/256。
 
 P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机同 stamp
 位姿 + RELIABLE QoS + TTL 4；最终 **cone 3/3 + orange 3/3**（同场景/同点位），
