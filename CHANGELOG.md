@@ -1,3 +1,27 @@
+## [2026-12-06] 多目标 prompt + best label 2/2
+
+- `victim_detector` 新增 `target_prompts`（逗号分隔）与 `best_label`：
+  每帧对每个 prompt 独立 DINO，detection label=prompt；
+  Qwen 按 detection label 复核；`/perception/best` 只发选定 label；
+  health 暴露 `target_prompts` / `best_label`；
+- `TargetTracker` 关联增加 label 约束，不同 label 不合并；
+  新增纯函数 `label_matches`；
+- `run_dino_detector.sh` 支持 `TARGET_PROMPTS` / `BEST_LABEL`；
+- `log_perception.py` 额外记录 `/perception/tracks`、`/perception/best_meta`；
+- 新任务 `examples/tasks/scan_360_multitarget.json`（3 m，360° 步进扫描）；
+- 修正：被 best label 过滤时不再误报“语义复核拒绝”；
+- 实飞 **2/2**（360° 扫描，同场景/同点位）：
+  - run 1 `BEST_LABEL=orange ball`：两个 label 都确认真实目标，
+    best 14/14 全 orange；
+  - run 2 `BEST_LABEL=cone`：两个 label 都确认，best 27/27 全 cone；
+    orange 被正确过滤；
+  - 无 abort/failed_return，`has_collided=False`；
+- 单测 **375 passed / 2 skipped**；证据
+  `docs/VERIFICATION_20261206_MULTITARGET.md`、计划
+  `docs/PLAN_P0_MULTITARGET.md`、`logs/stability/multitarget_20261206/`。
+
+---
+
 ## [2026-12-06] 真实丢失→重捕获 2/2
 
 - `task_executor`：`acquire_target_lost` 时保存最后丢失点为

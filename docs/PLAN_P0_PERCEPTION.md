@@ -126,6 +126,9 @@ ros2 topic echo /perception/best --full-length
 1. ~~真实丢失→重捕获~~：已完成 2/2，见
    [PLAN_P0_REACQUIRE.md](PLAN_P0_REACQUIRE.md) /
    [VERIFICATION_20261206_REACQUIRE.md](VERIFICATION_20261206_REACQUIRE.md)；
-2. 真实移动目标/多目标；ByteTrack/BoT-SORT 二阶段关联；
+2. ~~多目标/提示词选择~~：已完成 2/2，见
+   [PLAN_P0_MULTITARGET.md](PLAN_P0_MULTITARGET.md) /
+   [VERIFICATION_20261206_MULTITARGET.md](VERIFICATION_20261206_MULTITARGET.md)；
+   剩余同帧/连续双目标 acquire、真实移动目标、ByteTrack/BoT-SORT 二阶段关联；
 3. `scripts/clean_start.sh` 固化 PX4/AirSim z 漂移启动流程；
 4. A* offboard 与 SAR 基线。

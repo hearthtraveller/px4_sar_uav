@@ -1,10 +1,11 @@
 # 项目交接文档（给后续 Agent）
 
-> 交接日期：2026-11-10（2026-12-06 追加重捕获验证）
+> 交接日期：2026-11-10（2026-12-06 追加重捕获/多目标验证）
 > 项目：ROS 2 + PX4 + AirSim + VLM 的视觉搜索导航原型
-> 当前测试：**373 passed / 2 skipped**（全仓，2026-12-06 实测）
+> 当前测试：**375 passed / 2 skipped**（全仓，2026-12-06 实测）
 > 当前状态：服务端 VLM 与 UE/AirSim 已启动；本地飞行栈已停；场景未改动、工作区干净。
-> 下次入口：真实移动目标/多目标或 A* offboard；重捕获已完成 2/2。
+> 下次入口：同帧/连续双目标 acquire、真实移动目标或 A* offboard；
+> 重捕获 2/2、多目标 prompt 2/2 已完成。
 
 ---
 
@@ -49,16 +50,22 @@ bash scripts/bringup_legacy.sh with_detector:=true \
   （约 137.8 s）；**2/2**，无 abort。
   修复：丢失时保存最后丢失点作为 10 m 重捕获门；扫描窗口内重复
   base/+90/-90；丢失时清空旧目标身份/跳变候选。
-- 下一步：真实移动目标/多目标；A* offboard；SAR 基线。
-- 证据：`docs/VERIFICATION_20261206_REACQUIRE.md`。
-- 样本仍小：连续 6/6 + 真实重捕获 2/2；不能外推为全场景稳定。
+- 下一步：同帧/连续双目标 acquire、真实移动目标；A* offboard；SAR 基线。
+- **2026-12-06 多目标 prompt**：同一 detector 跑 `orange ball` + `cone`，
+  360° 扫描两目标都确认；`BEST_LABEL` 分别选 orange / cone，`best` 2/2
+  只发选定 label；Qwen 按 label 复核。证据
+  `docs/VERIFICATION_20261206_MULTITARGET.md`。
+- 重捕获证据：`docs/VERIFICATION_20261206_REACQUIRE.md`。
+- 样本仍小：连续 6/6 + 重捕获 2/2 + 多目标 2/2；不能外推为全场景稳定。
 - **AirSim z 漂移坑**：停 PX4 后若调用 AirSim `reset()`，再启动 PX4 可能出现
   `z=-77/-95`（x/y/ep 正常）。新的 `local_position_sane` 会拒绝起飞；
   恢复方法是**停 PX4 后不要再 reset，直接重启 PX4**，z 回到 ~0。
 - 详见 [docs/PLAN_P0_PERCEPTION.md](docs/PLAN_P0_PERCEPTION.md)、
   [docs/PLAN_P0_REACQUIRE.md](docs/PLAN_P0_REACQUIRE.md)、
+  [docs/PLAN_P0_MULTITARGET.md](docs/PLAN_P0_MULTITARGET.md)、
   [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md)、
-  [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md)。
+  [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md)、
+  [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md)。
 
 ### 0.3 本项目的定位
 
@@ -76,9 +83,8 @@ bash scripts/bringup_legacy.sh with_detector:=true \
 尚未完成：
 
 ```text
-真实 VLM 目标丢失后的稳定重捕获
+同帧双目标 / 一次任务连续 acquire 双目标
 真实移动物体
-多目标选择
 A* 实际 offboard 接管
 完整 SAR 闭环
 ```
@@ -476,7 +482,7 @@ acquire_require_fresh_target=true（默认）
 
 - 目标位置必须持续更新；
 - 丢失后 hold/scan/失败返航；
-- 目前真实 VLM 重捕获仍未完成。
+- 真实 VLM 重捕获已 2/2（2026-12-06）。
 
 ### acquire 的重要 bug 修复
 
@@ -586,11 +592,13 @@ python3 -m pytest -q ros2_px4_ws/src
 - 注入目标短暂丢失重捕获成功；
 - 注入连续丢失失败返航；
 - 跳变拒绝/确认实测；
+- 真实 VLM 重捕获 2/2（2026-12-06）；
+- 多目标 prompt + best label 2/2（2026-12-06）；
 - A* 远墙 Path 34.39 m（规划层）。
 
 不要引用：
 
-- 真实 VLM 重捕获成功（尚未完成）；
+- 同帧双目标/一次任务连续 acquire 双目标成功（尚未完成）；
 - A* offboard 接管成功（尚未完成）；
 - 真实移动物体成功（尚未完成）；
 - 旧场景绿/红立方体或旧 SAR 数字（场景已变化）。
@@ -629,7 +637,7 @@ python3 -m pytest -q ros2_px4_ws/src
 
 ### P4：多目标/动态物体
 
-- 多目标选择；
+- 同帧双目标 / 一次任务连续 acquire 双目标；
 - 真实移动目标；
 - 人员检测（后置）。
 

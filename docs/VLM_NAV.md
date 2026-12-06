@@ -142,7 +142,8 @@ orange 检测器中断后
 真实移动物体：尚未测试
 真实 VLM 目标丢失后重捕获：2026-12-06 已完成 2/2（停检测器 12 s →
                           扫描中重启 → 第二次 acquire_done，无 abort）
-多目标选择：未实现
+多目标 prompt + best label：2026-12-06 已完成 2/2（orange/cone 各一轮；
+                          同帧双目标/连续双目标 acquire 尚未做）
 动态遮挡/复杂场景：未系统测试
 local_map 高度/净空：仍有不可靠性
 A* 执行/offboard：默认关闭
@@ -158,6 +159,9 @@ cone 3/3 + orange 3/3（同场景/同点位）。
 2026-12-06 重捕获见 [VERIFICATION_20261206_REACQUIRE.md](VERIFICATION_20261206_REACQUIRE.md)：
 acquire 中停检测器 12 s → `acquire_target_lost` → 扫描中重启 →
 第二次 acquire_done，**2/2**，无 abort。
+多目标见 [VERIFICATION_20261206_MULTITARGET.md](VERIFICATION_20261206_MULTITARGET.md)：
+`orange ball` + `cone` 双 prompt，360° 扫描两目标都确认；
+`BEST_LABEL` 分别选 orange/cone，best 2/2 只发选定 label。
 
 P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机同 stamp
 位姿 + RELIABLE QoS + TTL 4；最终 **cone 3/3 + orange 3/3**（同场景/同点位），
@@ -166,7 +170,7 @@ P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机
 ## 5. 测试口径
 
 ```text
-全仓 pytest: 373 passed / 2 skipped
+全仓 pytest: 375 passed / 2 skipped
 ```
 
 关键安全测试：
@@ -190,5 +194,6 @@ P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机
 ```
 
 并且有安全失败路径。  
-真实 VLM 重捕获已完成 2/2（同场景/同点位）；“真实移动目标”仍未完成，
+真实 VLM 重捕获已完成 2/2（同场景/同点位）；多目标 prompt + best label
+已完成 2/2；“同帧双目标/连续双目标 acquire”和“真实移动目标”仍未完成，
 不能宣称全场景通用。

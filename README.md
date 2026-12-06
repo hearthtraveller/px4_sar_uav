@@ -14,7 +14,7 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 ```
 
 > **当前状态（2026-12-06）**
-> 全仓测试：**373 passed / 2 skipped**
+> 全仓测试：**375 passed / 2 skipped**
 > 检测链路已 ROS 化：`perception/victim_detector(detector=dino)` 只订阅
 > `/airsim_camera/*` 与 PX4 状态，**不再直连 AirSim**；新增 bbox 合理性门、
 > `/perception/best` 仅发本帧更新目标、`/perception/health`、起飞前 EKF 量级门。
@@ -29,7 +29,9 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 > 2026-12-06 真实“丢失→重捕获→继续接近”：**2/2 成功**；
 > acquire 中停检测器 12 s → lost → 扫描中重启 → 第二次 acquire_done，
 > 无 abort。修复了丢失后旧目标身份未清空、扫描只扫一次、远距假目标被接受的问题。
-> 未完成：真实移动物体、多目标、A* offboard 接管
+> 多目标/提示词选择：同一 detector 跑 `orange ball` + `cone`，360° 扫描中
+> 两目标都确认；`best` 按 `BEST_LABEL` 只发选定 label，两轮 2/2。
+> 未完成：真实移动物体、同帧双目标/连续双目标 acquire、A* offboard 接管
 > 场景未改动，A* 桥默认关闭。
 
 详细交接：[HANDOFF.md](HANDOFF.md)
@@ -99,6 +101,8 @@ acquire_require_fresh_target=false
 - 新检测链路下的 fresh acquire：**cone 3/3、orange 3/3**（同场景/同点位）；
 - 真实“丢失→重捕获→继续接近”：**2/2**（停检测器 12 s，扫描中重启，
   第二次 acquire_done；无 abort）。
+- 多目标/提示词选择：**2/2**（`orange ball` + `cone` 双 prompt，360° 扫描
+  两目标都确认；`best` 每轮只发选定 label，Qwen 按 label 复核）。
 
 ### 1.4 跳变门
 
@@ -283,9 +287,14 @@ ROS 原生路径，只订阅相机/深度/PX4，不直连 AirSim：
 scripts/run_dino_detector.sh "orange ball"
 scripts/run_dino_detector.sh "cone" 0.4 0.4
 
+# 多目标：两个 prompt 都检测，best 只发选定 label
+TARGET_PROMPTS="orange ball,cone" BEST_LABEL="orange ball" \
+  scripts/run_dino_detector.sh "orange ball"
+
 # 观测
 ros2 topic echo /perception/health --full-length
 ros2 topic echo /perception/detections --full-length
+ros2 topic echo /perception/tracks --full-length
 ros2 topic echo /perception/best --full-length
 ```
 
@@ -414,7 +423,7 @@ HANDOFF.md                    给后续 Agent 的详细交接
 真实 VLM 目标丢失后重捕获：新链路 cone 3/3、orange 3/3；
                           真实丢失→重捕获→继续接近 2/2（同场景/同点位）
 真实移动物体：未测试
-多目标选择：未实现
+多目标：双 prompt + best label 已 2/2；同帧双目标/连续双目标 acquire 未做
 A* offboard 实际接管：未完成
 local_map 高度/净空：仍有不可靠性
 SAR 闭环：未重新基线
@@ -431,7 +440,7 @@ SAR 闭环：未重新基线
 
 ## 10. 后续方向
 
-### P0：真实重捕获/持续跟踪
+### P0：真实重捕获/持续跟踪（已完成）
 
 - 接近时持续朝目标转向；
 - 丢失后回到最后可见位置；
@@ -460,7 +469,7 @@ SAR 闭环：未重新基线
 
 ### P4：多目标/动态/人员
 
-- 多目标选择；
+- 多目标提示词选择已完成（2/2）；剩余同帧双目标/连续双目标 acquire；
 - 真实移动目标；
 - 人员检测后置。
 
@@ -474,8 +483,10 @@ SAR 闭环：未重新基线
 - [docs/INDEX.md](docs/INDEX.md) — 文档索引
 - [docs/PLAN_P0_PERCEPTION.md](docs/PLAN_P0_PERCEPTION.md) — P0 检测链路计划
 - [docs/PLAN_P0_REACQUIRE.md](docs/PLAN_P0_REACQUIRE.md) — 真实重捕获计划
+- [docs/PLAN_P0_MULTITARGET.md](docs/PLAN_P0_MULTITARGET.md) — 多目标/提示词选择计划
 - [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md) — 实飞/稳定性证据
 - [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md) — 重捕获证据
+- [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md) — 多目标证据
 - [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) — 未决项
 - [CHANGELOG.md](CHANGELOG.md) — 变更历史
 
