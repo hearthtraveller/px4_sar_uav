@@ -23,8 +23,18 @@ case "$TARGET" in
     PROMPT="orange ball"
     MAX_WORLD_UP="5.5"
     ;;
+  area6)
+    TASK="examples/tasks/sar_area6_cone.json"
+    PROMPT="cone"
+    MAX_WORLD_UP="3.0"
+    ;;
+  area8)
+    TASK="examples/tasks/sar_area8_cone.json"
+    PROMPT="cone"
+    MAX_WORLD_UP="3.0"
+    ;;
   *)
-    echo "usage: $0 <cone|orange> <N>" >&2
+    echo "usage: $0 <cone|orange|area6|area8> <N>" >&2
     exit 2
     ;;
 esac
@@ -71,8 +81,8 @@ for i in $(seq 1 "$N"); do
     continue
   fi
 
-  FLY_TASK_CONFIRM=1 timeout 320 python3 scripts/fly_task.py \
-    --task-json "$TASK" --timeout 280 --execute --proxy-target \
+  FLY_TASK_CONFIRM=1 timeout 450 python3 scripts/fly_task.py \
+    --task-json "$TASK" --timeout 420 --execute --proxy-target \
     > "$RUN/mission.log" 2>&1
   rc=$?
 
