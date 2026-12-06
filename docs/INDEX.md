@@ -12,6 +12,8 @@
 | [VLM_NAV.md](VLM_NAV.md) | VLM 搜索导航架构、已验证条件、限制 |
 | [PLAN_P0_PERCEPTION.md](PLAN_P0_PERCEPTION.md) | 2026-12-04 P0：检测链路 ROS 化、合理性门、起飞前状态门 |
 | [VERIFICATION_20261205.md](VERIFICATION_20261205.md) | 2026-12-05 P0 实飞验证：cone/orange fresh acquire、故障注入、z 漂移 |
+| [PLAN_P0_REACQUIRE.md](PLAN_P0_REACQUIRE.md) | 2026-12-06 真实丢失→重捕获计划 |
+| [VERIFICATION_20261206_REACQUIRE.md](VERIFICATION_20261206_REACQUIRE.md) | 2026-12-06 重捕获 2/2 证据 |
 | [RESULTS.md](RESULTS.md) | 能力矩阵、真机证据、测试数；A* Path 节点 |
 | [DEMO.md](DEMO.md) | 当前推荐 demo/入口 + 历史步骤 |
 | [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | 未决/已拍板/已关闭 |
@@ -28,8 +30,9 @@
 
 - **真实 VLM 目标丢失后重捕获**：检测链路已 ROS 原生，Qwen 语义复核 +
   颜色掩码深度 + 原子 image/depth + RELIABLE QoS + TTL 4 已实现；
-  **新链路 cone 3/3、orange 3/3（同场景/同点位，6/6）**，全部无 lost/abort/碰撞。
-  真实“丢失→重捕获→继续接近”闭环仍未验证；下一步真实移动目标。
+  **新链路 cone 3/3、orange 3/3（同场景/同点位，6/6）**；
+  真实“丢失→重捕获→继续接近”**2/2**（停检测器 12 s，扫描中重启）。
+  下一步真实移动目标/多目标或 A* offboard。
 - `local_map` 高度层/净空仍有不可靠性。
 - A* 仍只到 Path/follower/桥，offboard 未实际接管。
 - 旧场景 search/SAR 数字不能沿用；场景已重置。
@@ -49,7 +52,9 @@
   `search_failed_return(reacquire_timeout)`；无碰撞。
 - **P0.1/P0.2**：Qwen 语义复核、颜色掩码深度、原子 image/depth +
   相机同 stamp 位姿 + RELIABLE QoS + TTL 4；cone 3/3、orange 3/3 稳定回归。
-- **测试**：372 passed / 2 skipped（全仓）。
+- **P0.3 重捕获**：丢失时保存最后丢失点 + 10 m 重捕获门，扫描重复
+  base/+90/-90；真实 2/2 重捕获并完成第二次 acquire。
+- **测试**：373 passed / 2 skipped（全仓）。
 
 ## 历史/背景文档（保留，不作为当前结论）
 

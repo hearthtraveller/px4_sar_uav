@@ -1,3 +1,22 @@
+## [2026-12-06] 真实丢失→重捕获 2/2
+
+- `task_executor`：`acquire_target_lost` 时保存最后丢失点为
+  `reacquire_reference`，并清空旧目标身份/跳变候选；
+- 新增 `reacquire_candidate_ok`：扫描重捕获候选必须距最后丢失点
+  ≤ `reacquire_max_distance_m`（默认 10 m），拒绝远距假目标；
+- 扫描窗口（18 s）内重复 base/+90/-90，而不是只扫三个方向一次；
+- 扫描窗口到期仍无目标 → `search_failed_return(reacquire_timeout)`；
+- 修复前失败：扫描接受 51 m 外假目标并改飞（`report_20261206-110333-982`）；
+- 修复后 **2/2 成功**：
+  - 停检测器 12 s → lost count 1 → 扫描中重启 → 第二次确认约 45 s
+    → 第二次 acquire_done 约 137.8 s；无 abort；
+  - `report_20261206-110718-312`、`report_20261206-111051-865`；
+- 单测 **373 passed / 2 skipped**；证据
+  `docs/VERIFICATION_20261206_REACQUIRE.md`、计划
+  `docs/PLAN_P0_REACQUIRE.md`。
+
+---
+
 ## [2026-12-05] 稳定性 6/6 + 代码提交；服务端/UE 暂停
 
 - 提交（dev）：`ec89b5b` perception/sensor、`971290f` mission、

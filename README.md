@@ -13,8 +13,8 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 → PX4
 ```
 
-> **当前状态（2026-12-05）**
-> 全仓测试：**372 passed / 2 skipped**
+> **当前状态（2026-12-06）**
+> 全仓测试：**373 passed / 2 skipped**
 > 检测链路已 ROS 化：`perception/victim_detector(detector=dino)` 只订阅
 > `/airsim_camera/*` 与 PX4 状态，**不再直连 AirSim**；新增 bbox 合理性门、
 > `/perception/best` 仅发本帧更新目标、`/perception/health`、起飞前 EKF 量级门。
@@ -26,8 +26,9 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 > 故障注入（acquire 中停检测器）**8 s** 报 `acquire_target_lost`；
 > 重捕获扫描失败后 `search_failed_return(reacquire_timeout)`。
 > 同场景/同点位 6/6，不外推为全场景稳定。
-> **2026-12-05 收尾**：代码已提交 `ec89b5b..073eb1a`；服务端 VLM 与
-> UE/AirSim 已由用户停止。下次从“真实丢失→重捕获”继续；恢复顺序见第 3 节。
+> 2026-12-06 真实“丢失→重捕获→继续接近”：**2/2 成功**；
+> acquire 中停检测器 12 s → lost → 扫描中重启 → 第二次 acquire_done，
+> 无 abort。修复了丢失后旧目标身份未清空、扫描只扫一次、远距假目标被接受的问题。
 > 未完成：真实移动物体、多目标、A* offboard 接管
 > 场景未改动，A* 桥默认关闭。
 
@@ -96,7 +97,8 @@ acquire_require_fresh_target=false
   旧目标不再伪装 fresh；重捕获扫描失败 →
   `search_failed_return(reacquire_timeout)` → 返航/落地（75.6 s，无 abort/碰撞）；
 - 新检测链路下的 fresh acquire：**cone 3/3、orange 3/3**（同场景/同点位）；
-  但“真实丢失→重捕获→继续接近”的完整闭环仍未验证。
+- 真实“丢失→重捕获→继续接近”：**2/2**（停检测器 12 s，扫描中重启，
+  第二次 acquire_done；无 abort）。
 
 ### 1.4 跳变门
 
@@ -409,9 +411,8 @@ HANDOFF.md                    给后续 Agent 的详细交接
 ## 9. 当前限制（重要）
 
 ```text
-真实 VLM 目标丢失后重捕获：新链路 cone 3/3、orange 3/3
-                          （同场景/同点位）；“丢失→重捕获→继续接近”
-                          完整闭环仍未验证
+真实 VLM 目标丢失后重捕获：新链路 cone 3/3、orange 3/3；
+                          真实丢失→重捕获→继续接近 2/2（同场景/同点位）
 真实移动物体：未测试
 多目标选择：未实现
 A* offboard 实际接管：未完成
@@ -472,7 +473,9 @@ SAR 闭环：未重新基线
 - [docs/RESULTS.md](docs/RESULTS.md) — 证据/能力矩阵
 - [docs/INDEX.md](docs/INDEX.md) — 文档索引
 - [docs/PLAN_P0_PERCEPTION.md](docs/PLAN_P0_PERCEPTION.md) — P0 检测链路计划
+- [docs/PLAN_P0_REACQUIRE.md](docs/PLAN_P0_REACQUIRE.md) — 真实重捕获计划
 - [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md) — 实飞/稳定性证据
+- [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md) — 重捕获证据
 - [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) — 未决项
 - [CHANGELOG.md](CHANGELOG.md) — 变更历史
 

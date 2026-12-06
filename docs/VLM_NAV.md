@@ -76,7 +76,7 @@ acquire 目标超时
 - 目标永久丢失 → 安全返航/落地；
 - 注入目标短暂消失 → hold/扫描后重捕获成功；
 - 真实 VLM 检测器中断 → 二次丢失，安全返航；
-- **真实 VLM 重捕获尚未完成**。
+- **真实 VLM 重捕获：2026-12-06 已完成 2/2**（停检测器 12 s → 扫描中重启 → 第二次 acquire_done）。
 
 ### 跳变门
 
@@ -140,8 +140,8 @@ orange 检测器中断后
 
 ```text
 真实移动物体：尚未测试
-真实 VLM 目标丢失后重捕获：2026-12-04 检测链路已 ROS 化（无 AirSim RPC
-                          阻塞、无旧目标重发），但新链路尚未复飞
+真实 VLM 目标丢失后重捕获：2026-12-06 已完成 2/2（停检测器 12 s →
+                          扫描中重启 → 第二次 acquire_done，无 abort）
 多目标选择：未实现
 动态遮挡/复杂场景：未系统测试
 local_map 高度/净空：仍有不可靠性
@@ -153,10 +153,11 @@ A* 执行/offboard：默认关闭
 `/perception/best` 只发本帧更新的 confirmed track；新增 `/perception/health`
 和 bbox 面积/长宽比/贴边门。
 
-2026-12-05 实飞验证见 [VERIFICATION_20261205.md](VERIFICATION_20261205.md)：
-cone fresh acquire 1/1（Qwen 复核通过）；orange 旧链路 1/1；acquire 中停
-检测器 8 s 后 `acquire_target_lost`；重捕获扫描失败后
-`search_failed_return(reacquire_timeout)` 并安全返航。
+2026-12-05 最终稳定性见 [VERIFICATION_20261205.md](VERIFICATION_20261205.md)：
+cone 3/3 + orange 3/3（同场景/同点位）。
+2026-12-06 重捕获见 [VERIFICATION_20261206_REACQUIRE.md](VERIFICATION_20261206_REACQUIRE.md)：
+acquire 中停检测器 12 s → `acquire_target_lost` → 扫描中重启 →
+第二次 acquire_done，**2/2**，无 abort。
 
 P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机同 stamp
 位姿 + RELIABLE QoS + TTL 4；最终 **cone 3/3 + orange 3/3**（同场景/同点位），
@@ -165,7 +166,7 @@ P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机
 ## 5. 测试口径
 
 ```text
-全仓 pytest: 332 passed / 3 skipped
+全仓 pytest: 373 passed / 2 skipped
 ```
 
 关键安全测试：
@@ -189,4 +190,5 @@ P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机
 ```
 
 并且有安全失败路径。  
-但“真实移动目标”和“真实 VLM 重捕获”仍未完成，不能宣称全场景通用。
+真实 VLM 重捕获已完成 2/2（同场景/同点位）；“真实移动目标”仍未完成，
+不能宣称全场景通用。

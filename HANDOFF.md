@@ -1,10 +1,10 @@
 # 项目交接文档（给后续 Agent）
 
-> 交接日期：2026-11-10（2026-12-05 追加检测链路与稳定性）
+> 交接日期：2026-11-10（2026-12-06 追加重捕获验证）
 > 项目：ROS 2 + PX4 + AirSim + VLM 的视觉搜索导航原型
-> 当前测试：**372 passed / 2 skipped**（全仓，2026-12-05 实测）
-> 当前状态：链路已停；服务端 VLM 与 UE/AirSim 已由用户停止；场景未改动、工作区干净。
-> 下次入口：真实“丢失→重捕获”验证；代码已提交 ec89b5b..073eb1a。
+> 当前测试：**373 passed / 2 skipped**（全仓，2026-12-06 实测）
+> 当前状态：服务端 VLM 与 UE/AirSim 已启动；本地飞行栈已停；场景未改动、工作区干净。
+> 下次入口：真实移动目标/多目标或 A* offboard；重捕获已完成 2/2。
 
 ---
 
@@ -32,7 +32,7 @@ bash scripts/bringup_legacy.sh with_detector:=true \
 - 订阅 `/airsim_camera/image|depth|camera_info` + PX4 状态；
 - `/perception/best` 只发本帧更新的 confirmed track，header.stamp=图像时刻；
 - `/perception/health` 看帧龄/最近检测龄/拒绝原因；
-- 新增 bbox 面积比（默认 0.25）/长宽比/贴边门；
+- 新增 bbox 面积比（默认 0.5）/长宽比/贴边门；
 - 起飞前健康检查新增位置量级/EKF 误差门；
 - 2026-12-05 实飞：cone fresh acquire 1/1（Qwen 复核通过）；orange 旧链路 1/1；
   故障注入（acquire 中停检测器）8 s 后 `acquire_target_lost`，旧目标不再伪装 fresh；
@@ -44,13 +44,21 @@ bash scripts/bringup_legacy.sh with_detector:=true \
   近距大 bbox 贴边放行 + 静态跳变拒绝 + 返航 step-timeout 修复。
 - 运行器：`scripts/run_stability.sh <cone|orange> 3`；
   分析：`python3 scripts/analyze_stability.py logs/stability/<dir>`。
-- 下一步：真实丢失→重捕获闭环；真实移动目标/多目标；A* offboard。
-- **样本量 1/1/1，不能宣称稳定**；真实丢失→重捕获→继续接近的闭环仍未验证。
+- **2026-12-06 真实重捕获**：acquire 中停检测器 12 s → lost count 1 →
+  扫描中重启 → 第二次 target_confirmed（约 45 s）→ 第二次 acquire_done
+  （约 137.8 s）；**2/2**，无 abort。
+  修复：丢失时保存最后丢失点作为 10 m 重捕获门；扫描窗口内重复
+  base/+90/-90；丢失时清空旧目标身份/跳变候选。
+- 下一步：真实移动目标/多目标；A* offboard；SAR 基线。
+- 证据：`docs/VERIFICATION_20261206_REACQUIRE.md`。
+- 样本仍小：连续 6/6 + 真实重捕获 2/2；不能外推为全场景稳定。
 - **AirSim z 漂移坑**：停 PX4 后若调用 AirSim `reset()`，再启动 PX4 可能出现
   `z=-77/-95`（x/y/ep 正常）。新的 `local_position_sane` 会拒绝起飞；
   恢复方法是**停 PX4 后不要再 reset，直接重启 PX4**，z 回到 ~0。
 - 详见 [docs/PLAN_P0_PERCEPTION.md](docs/PLAN_P0_PERCEPTION.md)、
-  [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md)。
+  [docs/PLAN_P0_REACQUIRE.md](docs/PLAN_P0_REACQUIRE.md)、
+  [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md)、
+  [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md)。
 
 ### 0.3 本项目的定位
 
@@ -127,7 +135,8 @@ takeoff
 
 - 永久丢失 → 失败返航；
 - 注入目标短暂消失再出现 → hold/扫描重捕获成功；
-- 真实 VLM 重捕获尚未完成。
+- 真实 VLM 重捕获：停检测器 12 s → 扫描中重启 → 第二次 acquire_done，
+  **2/2**（2026-12-06，同场景/同点位）。
 
 ### 1.4 跳变门
 

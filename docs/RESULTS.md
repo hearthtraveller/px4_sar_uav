@@ -8,8 +8,11 @@
 > P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth、
 > 相机同 stamp 位姿、RELIABLE QoS、track TTL 4；
 > 最终 **cone 3/3 + orange 3/3**（同场景/同点位），无 lost/abort/碰撞。
-> 全仓 **372 passed / 2 skipped**。
-> 详见 [VERIFICATION_20261205.md](VERIFICATION_20261205.md)。
+> 全仓 **373 passed / 2 skipped**。
+> 2026-12-06：真实丢失→重捕获 **2/2**（停检测器 12 s，扫描中重启，
+> 第二次 acquire_done；无 abort）。
+> 详见 [VERIFICATION_20261205.md](VERIFICATION_20261205.md)、
+> [VERIFICATION_20261206_REACQUIRE.md](VERIFICATION_20261206_REACQUIRE.md)。
 
 > 这份文档只回答一个问题：**哪些能力是真的跑过的，证据在哪里，哪些还没有。**
 > 规划与架构见 [README.md](../README.md)，逐条变更见 [CHANGELOG.md](../CHANGELOG.md)，
