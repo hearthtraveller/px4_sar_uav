@@ -81,6 +81,21 @@ def inside_geofence(current_enu, origin_enu, radius_m: float, *, margin_m: float
     return distance <= float(radius_m) + float(margin_m)
 
 
+def reacquire_candidate_ok(world_enu, reference_enu, *, max_distance_m: float = 10.0):
+    """扫描重捕获候选是否在“最后丢失点”附近。
+
+    2026-12-06 实测：丢失后完全清空身份，扫描把 51 m 外的假目标当成新目标，
+    任务改飞错误点。静态目标重捕获应限制在最后可见/丢失点附近。
+    """
+    if reference_enu is None:
+        return True
+    if world_enu is None:
+        return False
+    distance = math.hypot(float(world_enu[0]) - float(reference_enu[0]),
+                          float(world_enu[1]) - float(reference_enu[1]))
+    return distance <= float(max_distance_m)
+
+
 def failure_return_budget_s(distance_m: float, max_speed_mps: float, *,
                             min_grace_s: float = 30.0,
                             factor: float = 1.5) -> float:

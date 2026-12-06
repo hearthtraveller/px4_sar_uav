@@ -41,8 +41,9 @@ from .command_tracker import CommandState, CommandTracker
 from .executor_core import (altitude_hold_vz, apply_clearance_gate,
                             failure_return_budget_s, forward_target,
                             inside_geofence, offset_waypoints,
-                            search_waypoints, should_return_after_reacquire,
-                            step_timeout_s, velocity_toward, yaw_rate_to_target)
+                            reacquire_candidate_ok, search_waypoints,
+                            should_return_after_reacquire, step_timeout_s,
+                            velocity_toward, yaw_rate_to_target)
 from .findings import FindingsBook, priority_for_kind
 from .findings_store import persist_findings
 from .health import check_prearm
@@ -121,6 +122,7 @@ class TaskExecutor(Node):
         self.declare_parameter('search_reacquire_scan_deg', 90.0)
         self.declare_parameter('search_reacquire_scan_dwell_s', 1.5)
         self.declare_parameter('search_reacquire_scan_total_s', 18.0)
+        self.declare_parameter('reacquire_max_distance_m', 10.0)
         self.declare_parameter('target_max_jump_m', 4.0)
         self.declare_parameter('target_jump_confirm_frames', 3)
         self.declare_parameter('target_jump_confirm_s', 1.5)
@@ -208,6 +210,8 @@ class TaskExecutor(Node):
             self.get_parameter('search_reacquire_scan_dwell_s').value)
         self._search_reacquire_total = float(
             self.get_parameter('search_reacquire_scan_total_s').value)
+        self._reacquire_max_distance = float(
+            self.get_parameter('reacquire_max_distance_m').value)
         self._target_max_jump = float(self.get_parameter('target_max_jump_m').value)
         self._target_jump_confirm_frames = int(
             self.get_parameter('target_jump_confirm_frames').value)
@@ -344,6 +348,7 @@ class TaskExecutor(Node):
         self._search_reacquire_scan_headings = []
         self._search_reacquire_scan_index = 0
         self._search_reacquire_dwell_until = 0.0
+        self._reacquire_reference = None
         self._takeoff_stable_at = None
         self._blocked_since = None
         self._target_hold_until = 0.0
@@ -697,6 +702,7 @@ class TaskExecutor(Node):
         self._search_reacquire_scan_headings = []
         self._search_reacquire_scan_index = 0
         self._search_reacquire_dwell_until = 0.0
+        self._reacquire_reference = None
         self._takeoff_stable_at = None
         self._blocked_since = None
         self._target_hold_until = 0.0
@@ -814,6 +820,22 @@ class TaskExecutor(Node):
                              target_world=world)
             return
         report_at = now - (0.0 if age is None else max(0.0, age))
+        # 扫描重捕获：候选必须靠近最后丢失点，拒绝远距假目标。
+        if (self._search_lost_hold_until > 0.0
+                and self._reacquire_reference is not None
+                and not reacquire_candidate_ok(
+                    world, self._reacquire_reference,
+                    max_distance_m=self._reacquire_max_distance)):
+            if now - self._last_stale_target_report_at >= 1.0:
+                self._last_stale_target_report_at = now
+                self._report(
+                    'reacquire_candidate_rejected',
+                    target_world=world,
+                    reference=self._reacquire_reference,
+                    max_distance_m=self._reacquire_max_distance)
+            return
+        if self._search_lost_hold_until > 0.0:
+            self._reacquire_reference = None
         if (self._last_confirmed_target is not None
                 and math.hypot(world[0] - self._last_confirmed_target[0],
                                world[1] - self._last_confirmed_target[1])
@@ -1126,6 +1148,7 @@ class TaskExecutor(Node):
         self._search_reacquire_scan_headings = []
         self._search_reacquire_scan_index = 0
         self._search_reacquire_dwell_until = 0.0
+        self._reacquire_reference = None
         self._takeoff_stable_at = None
         self._blocked_since = None
         self._target_hold_until = 0.0
@@ -1742,22 +1765,10 @@ class TaskExecutor(Node):
                 return
             if (self._search_reacquire_scan_index
                     >= len(self._search_reacquire_scan_headings)):
-                self._search_lost_hold_until = 0.0
-                # 重捕获扫描结束仍无目标：如果任务要求失败返航，直接返航，
-                # 不再把剩余搜索航点飞完（2026-12-05 故障注入实测会拖到
-                # max_duration）。on_failure!=return_home 的任务保持旧行为。
-                if (step is not None
-                        and should_return_after_reacquire(
-                            self._search_acquire_loss_count,
-                            step.params.get('on_failure'),
-                            reacquire_fail_return=bool(
-                                step.params.get('reacquire_fail_return', True)))):
-                    self._allow_failure_return_budget()
-                    self._search_return_active = True
-                    self._step_target = (self._origin_enu[0], self._origin_enu[1],
-                                         self._origin_enu[2])
-                    self._report('search_failed_return', reason='reacquire_timeout')
-                return
+                # 在总扫描窗口内重复 base/+90/-90；扩大检测器重启后看到
+                # base 方向的机会。窗口到期由下面的 expiry 分支处理。
+                self._search_reacquire_scan_index = 0
+                self._search_reacquire_dwell_until = 0.0
             if self._search_reacquire_dwell_until > now:
                 self._publish_velocity(0.0, 0.0, self._altitude_hold_vz(position))
                 return
@@ -1775,6 +1786,21 @@ class TaskExecutor(Node):
             self._search_reacquire_dwell_until = now + self._search_reacquire_dwell_s
             self._search_reacquire_scan_index += 1
             self._publish_velocity(0.0, 0.0, self._altitude_hold_vz(position))
+            return
+        if self._search_lost_hold_until > 0.0:
+            # 扫描窗口已到期（上面的 >now 分支未进入）
+            self._search_lost_hold_until = 0.0
+            if (step is not None
+                    and should_return_after_reacquire(
+                        self._search_acquire_loss_count,
+                        step.params.get('on_failure'),
+                        reacquire_fail_return=bool(
+                            step.params.get('reacquire_fail_return', True)))):
+                self._allow_failure_return_budget()
+                self._search_return_active = True
+                self._step_target = (self._origin_enu[0], self._origin_enu[1],
+                                     self._origin_enu[2])
+                self._report('search_failed_return', reason='reacquire_timeout')
             return
         if self._search_dwell_until > now:
             self._publish_velocity(0.0, 0.0, self._altitude_hold_vz(position))
@@ -1832,6 +1858,17 @@ class TaskExecutor(Node):
                 self._target_world = None
                 self._target_hold_count = 0
                 self._target_hold_until = 0.0
+                # 已确认丢失：丢弃旧目标身份和跳变候选。否则静态任务
+                # (target_jump_accept=false) 会把重捕获的新目标当成跳变拒绝，
+                # 导致扫描期间永远无法接受目标。
+                self._last_confirmed_target = None
+                self._jump_candidate = None
+                self._jump_candidate_count = 0
+                self._jump_candidate_at = 0.0
+                self._reacquire_reference = (None if lost_world is None
+                                             else list(lost_world))
+                self._report('target_identity_reset',
+                             reacquire_reference=self._reacquire_reference)
                 if self._search_acquire_loss_count >= self._search_acquire_max_losses:
                     self._allow_failure_return_budget()
                     self._search_return_active = True

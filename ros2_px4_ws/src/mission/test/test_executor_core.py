@@ -6,8 +6,8 @@ import pytest
 
 from mission.executor_core import (VelocityDecision, apply_clearance_gate,
                                    failure_return_budget_s, forward_target,
-                                   inside_geofence, search_waypoints,
-                                   should_return_after_reacquire,
+                                   inside_geofence, reacquire_candidate_ok,
+                                   search_waypoints, should_return_after_reacquire,
                                    step_timeout_s, velocity_toward)
 from mission.task_spec import Step
 
@@ -189,3 +189,10 @@ def test_failure_return_budget_scales_with_distance():
     assert failure_return_budget_s(0.0, 0.4) == pytest.approx(30.0)
     assert failure_return_budget_s(40.0, 0.4) == pytest.approx(180.0)
     assert failure_return_budget_s(40.0, 0.4, min_grace_s=10.0) == pytest.approx(160.0)
+
+
+def test_reacquire_candidate_gate():
+    reference = (-33.0, 33.0, 0.0)
+    assert reacquire_candidate_ok((-33.5, 33.4, 0.0), reference)
+    assert not reacquire_candidate_ok((-22.0, -16.0, 0.0), reference)
+    assert reacquire_candidate_ok((-22.0, -16.0, 0.0), None)
