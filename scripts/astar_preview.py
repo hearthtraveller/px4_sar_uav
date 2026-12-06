@@ -73,7 +73,6 @@ def main():
     if position is None or node.points is None:
         raise SystemExit('没有收到 PX4 位置或 occupied 点云')
     if args.goal_task:
-        import json
         with open(args.goal_task, encoding='utf-8') as handle:
             task = json.load(handle)
         east, north = goal_from_task(task, position)

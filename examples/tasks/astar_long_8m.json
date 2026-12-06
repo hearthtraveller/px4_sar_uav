@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "source_text": "A* long-range 8 m northwest, existing scene",
+  "altitude_m": 2.0,
+  "altitude_frame": "REL",
+  "max_speed_mps": 0.4,
+  "max_duration_s": 150.0,
+  "geofence_radius_m": 50.0,
+  "coordinate_frame": "relative",
+  "steps": [
+    {
+      "type": "takeoff",
+      "params": {
+        "altitude_m": 2.0
+      }
+    },
+    {
+      "type": "astar",
+      "params": {
+        "east_m": -5.7,
+        "north_m": 5.7,
+        "timeout_s": 60.0
+      }
+    },
+    {
+      "type": "hover",
+      "params": {
+        "seconds": 2.0
+      }
+    },
+    {
+      "type": "land",
+      "params": {}
+    }
+  ]
+}
