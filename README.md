@@ -14,7 +14,7 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 ```
 
 > **当前状态（2026-12-06）**
-> 全仓测试：**384 passed / 2 skipped**
+> 全仓测试：**385 passed / 2 skipped**
 > 检测链路已 ROS 化：`perception/victim_detector(detector=dino)` 只订阅
 > `/airsim_camera/*` 与 PX4 状态，**不再直连 AirSim**；新增 bbox 合理性门、
 > `/perception/best` 仅发本帧更新目标、`/perception/health`、起飞前 EKF 量级门。
@@ -34,7 +34,9 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 > 短程 A* offboard：2.55 m 目标正常 **1/1**（`astar_done` 0.28 m）；
 > 碰撞注入 **1/1**（task abort + 桥闭锁 + land），桥默认仍关闭。
 > A* 中距离扩展：现有场景 **5 m 1/1 + 8 m 1/1**（距目标 0.33/0.26 m）。
-> 未完成：真实移动物体、同帧/连续双目标 acquire、长距离/动态障碍 A*、真机
+> SAR 搜索基线：现有场景 **cone 3/3 + orange 3/3**，搜索 6/6 航点、
+> 下视覆盖 64/64（100%）、真实代理目标 finding + revisit，无 abort/碰撞。
+> 未完成：人员检测、真实移动物体、多目标搜索、>10 m/动态障碍 A*、真机
 > 场景未改动，A* 桥默认关闭。
 
 详细交接：[HANDOFF.md](HANDOFF.md)
@@ -362,6 +364,21 @@ armed/offboard + candidate fresh + speed + max_active`。
 
 A* 桥默认关闭；不要默认接 offboard。
 
+### 5.6 SAR 代理目标基线（现有场景）
+
+```bash
+# 栈必须带下视相机 + coverage + offboard
+scripts/bringup.sh with_arbiter:=true with_down_camera:=true camera_rate_hz:=2.5
+python3 scripts/flight_supervisor.py --ros-args -p timeout_s:=10.0 -p arm_grace_s:=8.0 &
+
+# 3 轮 cone / 3 轮 orange；runner 自动重启检测器并保存报告/findings/heatmap
+scripts/run_sar_baseline.sh cone 3
+scripts/run_sar_baseline.sh orange 3
+```
+
+目标高度门由 runner 设置：cone 3.0 m、orange 5.5 m；
+报告明确“代理目标，非人员检测”。
+
 ---
 
 ## 6. 搜索 TaskSpec 示例
@@ -451,7 +468,8 @@ HANDOFF.md                    给后续 Agent 的详细交接
 A* offboard：短程 2.55 m 正常 1/1 + 碰撞注入 1/1；
              中距离 5 m / 8 m 各 1/1；长距离/动态障碍未做
 local_map 高度/净空：仍有不可靠性
-SAR 闭环：未重新基线
+SAR 闭环：现有场景代理目标基线 cone 3/3 + orange 3/3；
+          人员检测/移动目标/多目标/大范围搜索未做
 ```
 
 不要引用以下旧结论：
@@ -486,12 +504,11 @@ SAR 闭环：未重新基线
 - 桥保持默认关闭；
 - 剩余：>10 m/多房间、动态障碍、真机。
 
-### P3：搜索/SAR
+### P3：搜索/SAR（代理目标基线已完成）
 
-- 场景重置后重新基线；
-- 搜索覆盖目标；
-- scan/detection/report；
-- 多轮统计。
+- 现有场景 4×4 m 搜索 + 360° scan：cone 3/3 + orange 3/3；
+- 下视覆盖 64/64（100%）、findings 持久化；
+- 剩余：人员检测、移动目标、多目标搜索、>8 m 区域、复杂遮挡。
 
 ### P4：多目标/动态/人员
 
@@ -512,11 +529,13 @@ SAR 闭环：未重新基线
 - [docs/PLAN_P0_MULTITARGET.md](docs/PLAN_P0_MULTITARGET.md) — 多目标/提示词选择计划
 - [docs/PLAN_P0_ASTAR_OFFBOARD.md](docs/PLAN_P0_ASTAR_OFFBOARD.md) — 短程 A* offboard 计划
 - [docs/PLAN_P2_ASTAR_RANGE.md](docs/PLAN_P2_ASTAR_RANGE.md) — A* 5 m/8 m 扩展计划
+- [docs/PLAN_P3_SAR_BASELINE.md](docs/PLAN_P3_SAR_BASELINE.md) — SAR 代理目标基线计划
 - [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md) — 实飞/稳定性证据
 - [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md) — 重捕获证据
 - [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md) — 多目标证据
 - [docs/VERIFICATION_20261206_ASTAR.md](docs/VERIFICATION_20261206_ASTAR.md) — 短程 A* offboard 证据
 - [docs/VERIFICATION_20261206_ASTAR_RANGE.md](docs/VERIFICATION_20261206_ASTAR_RANGE.md) — A* 5 m/8 m 证据
+- [docs/VERIFICATION_20261206_SAR.md](docs/VERIFICATION_20261206_SAR.md) — SAR 代理目标基线证据
 - [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) — 未决项
 - [CHANGELOG.md](CHANGELOG.md) — 变更历史
 

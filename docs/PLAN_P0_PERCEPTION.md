@@ -134,4 +134,6 @@ ros2 topic echo /perception/best --full-length
 4. ~~A* offboard~~：2.55 m 已完成 1/1 + 碰撞注入 1/1；5 m/8 m 各 1/1；
    见 [PLAN_P0_ASTAR_OFFBOARD.md](PLAN_P0_ASTAR_OFFBOARD.md) /
    [PLAN_P2_ASTAR_RANGE.md](PLAN_P2_ASTAR_RANGE.md)；
-   剩余 >10 m/多房间、动态障碍与 SAR 基线。
+   剩余 >10 m/多房间、动态障碍；SAR 代理目标基线已完成 cone 3/3 + orange 3/3，
+   见 [PLAN_P3_SAR_BASELINE.md](PLAN_P3_SAR_BASELINE.md) /
+   [VERIFICATION_20261206_SAR.md](VERIFICATION_20261206_SAR.md)。

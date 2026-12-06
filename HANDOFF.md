@@ -1,11 +1,11 @@
 # 项目交接文档（给后续 Agent）
 
-> 交接日期：2026-11-10（2026-12-06 追加重捕获/多目标/A* 5–8 m）
+> 交接日期：2026-11-10（2026-12-06 追加重捕获/多目标/A*/SAR 基线）
 > 项目：ROS 2 + PX4 + AirSim + VLM 的视觉搜索导航原型
-> 当前测试：**384 passed / 2 skipped**（全仓，2026-12-06 实测）
+> 当前测试：**385 passed / 2 skipped**（全仓，2026-12-06 实测）
 > 当前状态：服务端 VLM 与 UE/AirSim 已启动；本地飞行栈已停；场景未改动、工作区干净。
-> 下次入口：>10 m/多房间 A*、SAR 基线、真实移动目标；
-> 重捕获 2/2、多目标 prompt 2/2、A* 2.55/5/8 m 已完成。
+> 下次入口：人员检测、移动目标、多目标搜索、>10 m/多房间 A*；
+> 重捕获 2/2、多目标 prompt 2/2、A* 2.55/5/8 m、SAR cone/orange 3/3 已完成。
 
 ---
 
@@ -60,9 +60,13 @@ bash scripts/bringup_legacy.sh with_detector:=true \
   （task abort + 桥闭锁 + land）；5 m 1/1（0.33 m）、8 m 1/1（0.26 m）。
   桥默认仍关闭，心跳 2 s 门。证据 `docs/VERIFICATION_20261206_ASTAR.md`、
   `docs/VERIFICATION_20261206_ASTAR_RANGE.md`。
+- **2026-12-06 SAR 代理目标基线**：现有场景 4×4 m 搜索 + 360° scan，
+  cone 3/3 + orange 3/3；下视覆盖 64/64（100%），真实 finding + revisit，
+  无 abort/碰撞。修复假目标高度门、跨 step 身份、search timeout、
+  空 best_label。证据 `docs/VERIFICATION_20261206_SAR.md`。
 - 重捕获证据：`docs/VERIFICATION_20261206_REACQUIRE.md`。
-- 样本仍小：连续 6/6 + 重捕获 2/2 + 多目标 2/2 + A* 2.55/5/8 m；
-  不能外推为全场景稳定。
+- 样本仍小：连续 6/6 + 重捕获 2/2 + 多目标 2/2 + A* 2.55/5/8 m +
+  SAR cone/orange 3/3；不能外推为全场景稳定。
 - **AirSim z 漂移坑**：停 PX4 后若调用 AirSim `reset()`，再启动 PX4 可能出现
   `z=-77/-95`（x/y/ep 正常）。新的 `local_position_sane` 会拒绝起飞；
   恢复方法是**停 PX4 后不要再 reset，直接重启 PX4**，z 回到 ~0。
@@ -71,11 +75,13 @@ bash scripts/bringup_legacy.sh with_detector:=true \
   [docs/PLAN_P0_MULTITARGET.md](docs/PLAN_P0_MULTITARGET.md)、
   [docs/PLAN_P0_ASTAR_OFFBOARD.md](docs/PLAN_P0_ASTAR_OFFBOARD.md)、
   [docs/PLAN_P2_ASTAR_RANGE.md](docs/PLAN_P2_ASTAR_RANGE.md)、
+  [docs/PLAN_P3_SAR_BASELINE.md](docs/PLAN_P3_SAR_BASELINE.md)、
   [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md)、
   [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md)、
   [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md)、
   [docs/VERIFICATION_20261206_ASTAR.md](docs/VERIFICATION_20261206_ASTAR.md)、
-  [docs/VERIFICATION_20261206_ASTAR_RANGE.md](docs/VERIFICATION_20261206_ASTAR_RANGE.md)。
+  [docs/VERIFICATION_20261206_ASTAR_RANGE.md](docs/VERIFICATION_20261206_ASTAR_RANGE.md)、
+  [docs/VERIFICATION_20261206_SAR.md](docs/VERIFICATION_20261206_SAR.md)。
 
 ### 0.3 本项目的定位
 
@@ -96,8 +102,10 @@ bash scripts/bringup_legacy.sh with_detector:=true \
 同帧双目标 / 一次任务连续 acquire 双目标
 >10 m/多房间/动态障碍 A*
 真实移动物体
+人员检测
+多目标 SAR
 真机
-完整 SAR 闭环
+完整 SAR 闭环（代理目标基线已完成）
 ```
 
 ---
@@ -652,12 +660,11 @@ python3 -m pytest -q ros2_px4_ws/src
 - 桥保持默认关闭；
 - 剩余：>10 m/多房间、动态障碍、真机。
 
-### P3：搜索/SAR
+### P3：搜索/SAR（代理目标基线已完成）
 
-- 场景重置后重新基线；
-- 搜索路径覆盖目标；
-- scan/detection/report；
-- SAR 多轮统计。
+- 现有场景 4×4 m 搜索 + 360° scan：cone 3/3 + orange 3/3；
+- 下视覆盖 64/64（100%）、findings 持久化；
+- 剩余：人员检测、移动目标、多目标搜索、>8 m 区域、复杂遮挡。
 
 ### P4：多目标/动态物体
 

@@ -148,6 +148,8 @@ orange 检测器中断后
 local_map 高度/净空：仍有不可靠性
 A* 执行/offboard：2.55 m 正常 1/1 + 碰撞注入 1/1；5 m/8 m 各 1/1；
                   >10 m/多房间/动态障碍未做；桥默认关闭
+SAR 代理目标基线：cone 3/3 + orange 3/3；4×4 m 搜索 + 360° scan，
+                  下视覆盖 100%；人员/移动/多目标未做
 ```
 
 2026-12-04 检测链路变化见 [PLAN_P0_PERCEPTION.md](PLAN_P0_PERCEPTION.md)：
@@ -167,6 +169,8 @@ acquire 中停检测器 12 s → `acquire_target_lost` → 扫描中重启 →
 2.55 m 正常 1/1 + 碰撞注入 1/1；桥默认关闭。
 中距离见 [VERIFICATION_20261206_ASTAR_RANGE.md](VERIFICATION_20261206_ASTAR_RANGE.md)：
 5 m/8 m 各 1/1，现有场景无改。
+SAR 基线见 [VERIFICATION_20261206_SAR.md](VERIFICATION_20261206_SAR.md)：
+4×4 m 搜索 + 360° scan，cone 3/3 + orange 3/3，覆盖 64/64（100%）。
 
 P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机同 stamp
 位姿 + RELIABLE QoS + TTL 4；最终 **cone 3/3 + orange 3/3**（同场景/同点位），
@@ -175,7 +179,7 @@ P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机
 ## 5. 测试口径
 
 ```text
-全仓 pytest: 384 passed / 2 skipped
+全仓 pytest: 385 passed / 2 skipped
 ```
 
 关键安全测试：

@@ -1,3 +1,28 @@
+## [2026-12-06] SAR 代理目标基线 cone 3/3 + orange 3/3（现有场景）
+
+- 新增 `examples/tasks/sar_baseline_cone.json`、
+  `sar_baseline_orange.json`：4×4 m 搜索（6 航点）+ 360° scan；
+- 新增 `scripts/run_sar_baseline.sh <cone|orange> <N>`：自动重启检测器、
+  跑 N 轮、保存报告/findings/heatmap；
+- 检测器新增 `max_world_up_m` 目标世界高度门（默认 6.0；SAR cone 3.0 /
+  orange 5.5），拒绝高处假阳性；
+- `task_executor`：跨 step 保留 `_last_confirmed_target`，修复 hover 把
+  50 m 外假目标当成新 finding；`search.timeout_s` 显式生效；
+- `run_dino_detector.sh`：空 `BEST_LABEL` 不再传非法 `-p`；
+- SAR 任务 scan 也设 `target_jump_accept=false`；`max_duration_s=240`；
+- 失败轮次与修复：
+  - 假目标 `(-25,-16,z≈5.3–6.5)` → 高度门 + 跨 step 身份；
+  - 远处转场后 search step timeout → 显式 `search.timeout_s=200`；
+  - 空 best_label 参数解析失败 → 条件传参；
+- 结果：cone **3/3**、orange **3/3**；每轮搜索 6/6、下视覆盖
+  **64/64（100%）**、真实 finding + revisit，无 abort/显著碰撞；
+- 单测 **385 passed / 2 skipped**；证据
+  `docs/VERIFICATION_20261206_SAR.md`、计划
+  `docs/PLAN_P3_SAR_BASELINE.md`、
+  `logs/stability/sar_20261206_final/`。
+
+---
+
 ## [2026-12-06] A* 中距离扩展 5 m / 8 m（现有场景）
 
 - `local_map extent` 从 8 m 放大到 12 m（ROS 参数，不改 UE/场景）；

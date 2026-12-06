@@ -8,7 +8,7 @@
 > P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth、
 > 相机同 stamp 位姿、RELIABLE QoS、track TTL 4；
 > 最终 **cone 3/3 + orange 3/3**（同场景/同点位），无 lost/abort/碰撞。
-> 全仓 **384 passed / 2 skipped**。
+> 全仓 **385 passed / 2 skipped**。
 > 2026-12-06：真实丢失→重捕获 **2/2**（停检测器 12 s，扫描中重启，
 > 第二次 acquire_done；无 abort）。
 > 多目标 prompt + best label **2/2**：`orange ball` + `cone` 双 prompt，
@@ -16,11 +16,14 @@
 > 短程 A* offboard **1/1**（2.55 m，`astar_done` 0.28 m）+ 碰撞注入
 > **1/1**（task abort + 桥闭锁 + land）；桥默认关闭。
 > A* 中距离 **5 m 1/1 + 8 m 1/1**（距目标 0.33/0.26 m），现有场景无改。
+> SAR 代理目标基线 **cone 3/3 + orange 3/3**：搜索 6/6、覆盖 64/64（100%）、
+> 真实 finding + revisit，无 abort/碰撞；现有场景无改。
 > 详见 [VERIFICATION_20261205.md](VERIFICATION_20261205.md)、
 > [VERIFICATION_20261206_REACQUIRE.md](VERIFICATION_20261206_REACQUIRE.md)、
 > [VERIFICATION_20261206_MULTITARGET.md](VERIFICATION_20261206_MULTITARGET.md)、
 > [VERIFICATION_20261206_ASTAR.md](VERIFICATION_20261206_ASTAR.md)、
-> [VERIFICATION_20261206_ASTAR_RANGE.md](VERIFICATION_20261206_ASTAR_RANGE.md)。
+> [VERIFICATION_20261206_ASTAR_RANGE.md](VERIFICATION_20261206_ASTAR_RANGE.md)、
+> [VERIFICATION_20261206_SAR.md](VERIFICATION_20261206_SAR.md)。
 
 > 这份文档只回答一个问题：**哪些能力是真的跑过的，证据在哪里，哪些还没有。**
 > 规划与架构见 [README.md](../README.md)，逐条变更见 [CHANGELOG.md](../CHANGELOG.md)，
@@ -96,7 +99,8 @@
 | Cancel 三态 / external_land | ✅ 假 PX4 | active 0/1、terminal 3/0、unknown 2/0；外部 disarm → `LANDED_ELSEWHERE`，不再发落地 |
 | 覆盖热力图 / 位姿 | ✅ 真机 | 144/144；PNG 144×144；pose_age 0.017 s、eph/epv 0.08 m |
 | area 编译期边界 | ⚠️ 部分完成（编译器侧已落地；权威地图来源待定、顶点级检查、边相交不拒绝） | `map_boundary` inclusion / `keepout_polygons` exclusion；`ERROR_TARGET_OUTSIDE_MAP` / `ERROR_TARGET_IN_KEEPOUT`；缺失边界跳过 |
-| SAR Demo v0（代理目标） | ⚠️ 2/3 命中 | 历史3轮 2/3；当前场景 geofence50 + search 航向对齐 + search detour 两次后仍被北墙 clearance_blocked，未计入；**非人员检测** |
+| SAR Demo v0（代理目标） | ⚠️ 2/3 命中（历史） | 历史3轮 2/3；当前场景 geofence50 + search 航向对齐 + search detour 两次后仍被北墙 clearance_blocked，未计入；**非人员检测** |
+| SAR 代理目标基线（2026-12-06） | ✅ cone 3/3 + orange 3/3 | 4×4 m 搜索 6/6 + 360° scan；下视覆盖 64/64（100%）；真实 finding + revisit；无 abort/碰撞；目标高度门 cone 3.0/orange 5.5；**非人员检测** |
 | LightNav grounding 基线 | ⚠️ 基线 | 5 帧×3 次：122–164 ms；平均指向误差 0.456、范围 0.195–0.794；不是目标级 grounding |
 | Qwen3-VL-8B grounding | ✅ 离线 | 同 5 帧：EN/ZH 15/15 可解析；平均误差 0.026/0.030；稳态约 470 ms；未接飞控 |
 | Qwen one-shot go_to | ✅ 真机 | 目标 (28.43,32.53)，实际 (28.65,32.39)，误差≈0.27 m；一次 detour、无 abort、landed；**非视觉伺服** |
