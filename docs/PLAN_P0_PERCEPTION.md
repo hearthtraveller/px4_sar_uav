@@ -131,4 +131,7 @@ ros2 topic echo /perception/best --full-length
    [VERIFICATION_20261206_MULTITARGET.md](VERIFICATION_20261206_MULTITARGET.md)；
    剩余同帧/连续双目标 acquire、真实移动目标、ByteTrack/BoT-SORT 二阶段关联；
 3. `scripts/clean_start.sh` 固化 PX4/AirSim z 漂移启动流程；
-4. A* offboard 与 SAR 基线。
+4. ~~A* offboard~~：短程 2.55 m 已完成 1/1 + 碰撞注入 1/1，见
+   [PLAN_P0_ASTAR_OFFBOARD.md](PLAN_P0_ASTAR_OFFBOARD.md) /
+   [VERIFICATION_20261206_ASTAR.md](VERIFICATION_20261206_ASTAR.md)；
+   剩余长距离/动态障碍与 SAR 基线。

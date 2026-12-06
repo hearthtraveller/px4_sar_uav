@@ -1,11 +1,11 @@
 # 项目交接文档（给后续 Agent）
 
-> 交接日期：2026-11-10（2026-12-06 追加重捕获/多目标验证）
+> 交接日期：2026-11-10（2026-12-06 追加重捕获/多目标/A* offboard）
 > 项目：ROS 2 + PX4 + AirSim + VLM 的视觉搜索导航原型
-> 当前测试：**375 passed / 2 skipped**（全仓，2026-12-06 实测）
+> 当前测试：**384 passed / 2 skipped**（全仓，2026-12-06 实测）
 > 当前状态：服务端 VLM 与 UE/AirSim 已启动；本地飞行栈已停；场景未改动、工作区干净。
-> 下次入口：同帧/连续双目标 acquire、真实移动目标或 A* offboard；
-> 重捕获 2/2、多目标 prompt 2/2 已完成。
+> 下次入口：长距离/动态障碍 A*、SAR 基线、真实移动目标；
+> 重捕获 2/2、多目标 prompt 2/2、短程 A* offboard 1/1 + 碰撞注入 1/1 已完成。
 
 ---
 
@@ -55,17 +55,24 @@ bash scripts/bringup_legacy.sh with_detector:=true \
   360° 扫描两目标都确认；`BEST_LABEL` 分别选 orange / cone，`best` 2/2
   只发选定 label；Qwen 按 label 复核。证据
   `docs/VERIFICATION_20261206_MULTITARGET.md`。
+- **2026-12-06 短程 A* offboard**：`astar` step + mission enable + 仲裁器
+  astar 源；2.55 m 正常 1/1（`astar_done` 0.28 m），碰撞注入 1/1
+  （task abort + 桥闭锁 + land）；桥默认仍关闭，心跳 2 s 门。
+  证据 `docs/VERIFICATION_20261206_ASTAR.md`。
 - 重捕获证据：`docs/VERIFICATION_20261206_REACQUIRE.md`。
-- 样本仍小：连续 6/6 + 重捕获 2/2 + 多目标 2/2；不能外推为全场景稳定。
+- 样本仍小：连续 6/6 + 重捕获 2/2 + 多目标 2/2 + 短程 A* 1/1；
+  不能外推为全场景稳定。
 - **AirSim z 漂移坑**：停 PX4 后若调用 AirSim `reset()`，再启动 PX4 可能出现
   `z=-77/-95`（x/y/ep 正常）。新的 `local_position_sane` 会拒绝起飞；
   恢复方法是**停 PX4 后不要再 reset，直接重启 PX4**，z 回到 ~0。
 - 详见 [docs/PLAN_P0_PERCEPTION.md](docs/PLAN_P0_PERCEPTION.md)、
   [docs/PLAN_P0_REACQUIRE.md](docs/PLAN_P0_REACQUIRE.md)、
   [docs/PLAN_P0_MULTITARGET.md](docs/PLAN_P0_MULTITARGET.md)、
+  [docs/PLAN_P0_ASTAR_OFFBOARD.md](docs/PLAN_P0_ASTAR_OFFBOARD.md)、
   [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md)、
   [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md)、
-  [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md)。
+  [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md)、
+  [docs/VERIFICATION_20261206_ASTAR.md](docs/VERIFICATION_20261206_ASTAR.md)。
 
 ### 0.3 本项目的定位
 
@@ -84,8 +91,9 @@ bash scripts/bringup_legacy.sh with_detector:=true \
 
 ```text
 同帧双目标 / 一次任务连续 acquire 双目标
+长距离/复杂障碍/动态障碍 A*
 真实移动物体
-A* 实际 offboard 接管
+真机
 完整 SAR 闭环
 ```
 
@@ -518,20 +526,31 @@ python3 scripts/astar_preview.py \
 ### 8.2 安全链
 
 ```text
-Path
-→ path_follow
+TaskSpec astar step
+→ /astar_planner/goal + /mission/astar_enable
+→ Path
+→ path_follow（先对准航向再平移）
 → follower velocity_candidate
-→ candidate_safety 净空复核
+→ candidate_safety 净空复核（前向未知也阻塞）
 → velocity_bridge
-   enabled + allow_flight + armed + offboard + fresh + speed + duration
+   enabled + allow_flight + mission_enable + heartbeat + armed/offboard
+   + candidate fresh + speed + max_active
+→ velocity_arbiter astar 源
+→ offboard_bridge
 ```
+
+碰撞 `/sensor/collision`：
+
+- task_executor → `abort(reason=collision)` + land；
+- astar_velocity_bridge → 闭锁，下一次 mission enable 上升沿才解除。
 
 ### 8.3 当前状态
 
 - A* 能规划真实远墙路径；
 - follower 能输出候选；
 - 桥默认关闭；
-- **没有实际完成 offboard 接管**；
+- **2026-12-06 已完成短程 2.55 m offboard 正常 1/1 + 碰撞注入 1/1**；
+- 长距离/复杂障碍/动态障碍未做；
 - 不要让桥默认打开；
 - 不要用 `allow_flight=true` 做未授权飞行。
 
@@ -599,7 +618,7 @@ python3 -m pytest -q ros2_px4_ws/src
 不要引用：
 
 - 同帧双目标/一次任务连续 acquire 双目标成功（尚未完成）；
-- A* offboard 接管成功（尚未完成）；
+- 长距离/复杂障碍/动态障碍 A* 成功（尚未完成）；
 - 真实移动物体成功（尚未完成）；
 - 旧场景绿/红立方体或旧 SAR 数字（场景已变化）。
 
@@ -621,12 +640,13 @@ python3 -m pytest -q ros2_px4_ws/src
 - 明确任务参数默认值和切换条件；
 - 不要把 open-loop 当通用策略。
 
-### P2：A* 执行链
+### P2：A* 执行链（短程已完成）
 
-- 碰撞监视接入 abort；
-- follower/净空门/桥联调；
-- 显式 allow_flight 下做短程低速 SITL；
-- 桥保持默认关闭。
+- 碰撞监视接入 abort：已完成；
+- follower/净空门/桥/仲裁器联调：短程 2.55 m 已实际 offboard；
+- 显式 allow_flight 下做短程低速 SITL：已完成；
+- 桥保持默认关闭；
+- 剩余：长距离/复杂障碍、动态障碍、真机。
 
 ### P3：搜索/SAR
 

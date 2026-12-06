@@ -14,7 +14,7 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 ```
 
 > **当前状态（2026-12-06）**
-> 全仓测试：**375 passed / 2 skipped**
+> 全仓测试：**384 passed / 2 skipped**
 > 检测链路已 ROS 化：`perception/victim_detector(detector=dino)` 只订阅
 > `/airsim_camera/*` 与 PX4 状态，**不再直连 AirSim**；新增 bbox 合理性门、
 > `/perception/best` 仅发本帧更新目标、`/perception/health`、起飞前 EKF 量级门。
@@ -31,7 +31,9 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 > 无 abort。修复了丢失后旧目标身份未清空、扫描只扫一次、远距假目标被接受的问题。
 > 多目标/提示词选择：同一 detector 跑 `orange ball` + `cone`，360° 扫描中
 > 两目标都确认；`best` 按 `BEST_LABEL` 只发选定 label，两轮 2/2。
-> 未完成：真实移动物体、同帧双目标/连续双目标 acquire、A* offboard 接管
+> 短程 A* offboard：2.55 m 目标正常 **1/1**（`astar_done` 0.28 m）；
+> 碰撞注入 **1/1**（task abort + 桥闭锁 + land），桥默认仍关闭。
+> 未完成：真实移动物体、同帧/连续双目标 acquire、长距离/动态障碍 A*、真机
 > 场景未改动，A* 桥默认关闭。
 
 详细交接：[HANDOFF.md](HANDOFF.md)
@@ -322,20 +324,34 @@ FLY_TASK_CONFIRM=1 python3 scripts/fly_task.py \
   --execute
 ```
 
-### 5.5 A* 规划（只发布 Path）
+### 5.5 A* 规划 / 短程 offboard
+
+只规划（默认桥关闭）：
 
 ```bash
 ros2 launch planner astar.launch.py \
   goal_task_file:=/tmp/target.json
 ```
 
-或离线预览：
+短程 offboard（**显式授权 + 任务级 enable**，仅 SITL）：
 
 ```bash
-python3 scripts/astar_preview.py \
-  --goal-task /tmp/target.json \
-  --max-radius-m 30
+# 1) 栈必须带 velocity_arbiter（A* 输出到 astar 源）
+scripts/bringup.sh with_arbiter:=true with_down_camera:=false camera_rate_hz:=2.5
+
+# 2) 启动 A* 链；默认 follower/bridge 仍关闭，这里显式打开
+ros2 launch planner astar.launch.py \
+  follower_enabled:=true bridge_enabled:=true allow_flight:=true \
+  max_speed_mps:=0.3 max_active_s:=30
+
+# 3) 任务里用 astar step（距起飞点 <=10 m）
+FLY_TASK_CONFIRM=1 python3 scripts/fly_task.py \
+  --task-json examples/tasks/astar_short.json --execute
 ```
+
+安全门：`enabled + allow_flight + /mission/astar_enable + 心跳 +
+armed/offboard + candidate fresh + speed + max_active`。
+碰撞注入（仅测试）：`scripts/inject_collision.py`。
 
 A* 桥默认关闭；不要默认接 offboard。
 
@@ -391,7 +407,8 @@ A* 桥默认关闭；不要默认接 offboard。
 1. 不读取 AirSim 物体坐标做目标定位；
 2. 不 spawn/destroy 物体，不改场景布置来制造成功；
 3. 默认不接 offboard；
-4. A* 桥默认关闭，且要求 `enabled + allow_flight`；
+4. A* 桥默认关闭；要求 `enabled + allow_flight + mission enable +
+   心跳新鲜`，碰撞闭锁；
 5. 侧向未知时禁止盲侧移；
 6. 目标跳变先拒绝，多帧确认后才接受；
 7. 失败返航优先于继续飞旧目标；
@@ -424,7 +441,7 @@ HANDOFF.md                    给后续 Agent 的详细交接
                           真实丢失→重捕获→继续接近 2/2（同场景/同点位）
 真实移动物体：未测试
 多目标：双 prompt + best label 已 2/2；同帧双目标/连续双目标 acquire 未做
-A* offboard 实际接管：未完成
+A* offboard：短程 2.55 m 正常 1/1 + 碰撞注入 1/1；长距离/动态障碍未做
 local_map 高度/净空：仍有不可靠性
 SAR 闭环：未重新基线
 ```
@@ -453,12 +470,13 @@ SAR 闭环：未重新基线
 - 动态：必须 fresh；
 - 明确默认值和任务级切换。
 
-### P2：A* 执行链
+### P2：A* 执行链（短程已完成）
 
-- 碰撞监视接入 abort；
-- 净空门/follower/桥联调；
-- 显式授权短程 SITL；
-- 桥保持默认关闭。
+- 碰撞监视接入 abort：已完成；
+- 净空门/follower/桥/仲裁器联调：短程 2.55 m 已实际 offboard；
+- 显式授权短程 SITL：`allow_flight` + mission enable + heartbeat 门；
+- 桥保持默认关闭；
+- 剩余：长距离/复杂障碍、动态障碍、真机。
 
 ### P3：搜索/SAR
 
@@ -484,9 +502,11 @@ SAR 闭环：未重新基线
 - [docs/PLAN_P0_PERCEPTION.md](docs/PLAN_P0_PERCEPTION.md) — P0 检测链路计划
 - [docs/PLAN_P0_REACQUIRE.md](docs/PLAN_P0_REACQUIRE.md) — 真实重捕获计划
 - [docs/PLAN_P0_MULTITARGET.md](docs/PLAN_P0_MULTITARGET.md) — 多目标/提示词选择计划
+- [docs/PLAN_P0_ASTAR_OFFBOARD.md](docs/PLAN_P0_ASTAR_OFFBOARD.md) — 短程 A* offboard 计划
 - [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md) — 实飞/稳定性证据
 - [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md) — 重捕获证据
 - [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md) — 多目标证据
+- [docs/VERIFICATION_20261206_ASTAR.md](docs/VERIFICATION_20261206_ASTAR.md) — 短程 A* offboard 证据
 - [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) — 未决项
 - [CHANGELOG.md](CHANGELOG.md) — 变更历史
 

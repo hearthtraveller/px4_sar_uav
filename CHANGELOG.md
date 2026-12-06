@@ -1,3 +1,30 @@
+## [2026-12-06] 短程 A* offboard 正常 1/1 + 碰撞注入 1/1
+
+- 新增 TaskSpec `astar` step（距起飞点 0.5–10 m，`timeout_s` 5–60 s）；
+- `task_executor`：发布 `/astar_planner/goal` + `/mission/astar_enable`，
+  astar step 不发布 target/velocity；距 goal ≤0.6 m 持续 1 s → `astar_done`；
+  订阅 `/sensor/collision`，显著碰撞 → `abort(reason=collision)`；
+- `astar_follower`：mission enable 门；先对准航向再平移；净空门只清零
+  不安全分量；高度目标锁定第一帧 Path；前向未知阻塞；
+- `astar_velocity_bridge`：mission enable + collision 闭锁 + 2 s 心跳门；
+  碰撞后下一次 mission enable 上升沿才解除；max_duration 后不重置；
+- `velocity_arbiter`：新增 astar 源，优先级 `astar,avoid,vlm`；
+- `astar.launch.py`：goal topic 解耦为 `/astar_planner/goal`；
+  follower/bridge 默认仍关闭；
+- `scripts/stop_stack.sh` 补杀 `airsim_collision`、`coverage_monitor`、`astar_*`；
+- 新增测试注入器 `scripts/inject_collision.py`；
+- 首轮失败：东向目标不可达 + follower 转向时整条速度清零 → 30 s timeout；
+- 修复后：
+  - 正常 2.55 m：`astar_done` 9.9 s、距目标 0.28 m，桥 `allowed` +
+    heartbeat 新鲜，PX4 velocity offboard，无 abort/碰撞；
+  - 碰撞注入：task `abort(reason=collision)` 11.7 s，桥同一时刻闭锁，
+    land，无真实碰撞；
+- 单测 **384 passed / 2 skipped**；证据
+  `docs/VERIFICATION_20261206_ASTAR.md`、计划
+  `docs/PLAN_P0_ASTAR_OFFBOARD.md`、`logs/stability/astar_20261206/`。
+
+---
+
 ## [2026-12-06] 多目标 prompt + best label 2/2
 
 - `victim_detector` 新增 `target_prompts`（逗号分隔）与 `best_label`：

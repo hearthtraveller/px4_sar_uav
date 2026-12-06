@@ -8,14 +8,17 @@
 > P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth、
 > 相机同 stamp 位姿、RELIABLE QoS、track TTL 4；
 > 最终 **cone 3/3 + orange 3/3**（同场景/同点位），无 lost/abort/碰撞。
-> 全仓 **375 passed / 2 skipped**。
+> 全仓 **384 passed / 2 skipped**。
 > 2026-12-06：真实丢失→重捕获 **2/2**（停检测器 12 s，扫描中重启，
 > 第二次 acquire_done；无 abort）。
 > 多目标 prompt + best label **2/2**：`orange ball` + `cone` 双 prompt，
 > 360° 扫描两目标都确认；best 每轮只发选定 label。
+> 短程 A* offboard **1/1**（2.55 m，`astar_done` 0.28 m）+ 碰撞注入
+> **1/1**（task abort + 桥闭锁 + land）；桥默认关闭。
 > 详见 [VERIFICATION_20261205.md](VERIFICATION_20261205.md)、
 > [VERIFICATION_20261206_REACQUIRE.md](VERIFICATION_20261206_REACQUIRE.md)、
-> [VERIFICATION_20261206_MULTITARGET.md](VERIFICATION_20261206_MULTITARGET.md)。
+> [VERIFICATION_20261206_MULTITARGET.md](VERIFICATION_20261206_MULTITARGET.md)、
+> [VERIFICATION_20261206_ASTAR.md](VERIFICATION_20261206_ASTAR.md)。
 
 > 这份文档只回答一个问题：**哪些能力是真的跑过的，证据在哪里，哪些还没有。**
 > 规划与架构见 [README.md](../README.md)，逐条变更见 [CHANGELOG.md](../CHANGELOG.md)，
@@ -73,7 +76,7 @@
 | 搜索→检测→悬停→上报 | ✅ 组合闭环 | 搜索 8/8 + 步进扫描 30 s；`target_confirmed world=[27.41, 30.66, 4.95]`（t=76.1），scan 完成、安全落地；无 abort |
 | 目标自动对准 | ✅ 真机验证 | 确认后 yaw 到世界点，`target_centered error=-3.4°`；search hold 不偏航 |
 | Markdown 证据页 | ✅ | `mission/report.py`：健康/目标/命令/时间线；新增 visual_target/verify 来源、prompt、backend、一致性选择、到点误差 |
-| A* 局部路径原型 | ✅ 候选+净空+安全桥 | Path→candidate→net safety；`astar_velocity_bridge` 双重关闭 enabled/allow_flight；enabled=true+allow=false 报 flight_not_authorized，未接 offboard |
+| A* 局部路径原型 | ✅ 候选+净空+安全桥+短程 offboard | Path→candidate→net safety；双重关闭 enabled/allow_flight；2026-12-06 短程 2.55 m 实际 velocity offboard 1/1 + 碰撞注入 1/1；桥默认关闭 |
 | ROS 2 Action 接口 | ✅ 假 PX4 + 真机 | `ExecuteTask`：TaskSpec goal、阶段/进度 feedback、report result、cancel 落地上锁；真机完整搜索+检测 `success=True` |
 | Action 完整任务 | ✅ 真机 | 搜索 8/8 → 扫描 60 s → 目标 `[29.19,30.78,4.87]` → 对准 3.5° → 落地；result `success=True` |
 | 结构化发现物（findings） | ✅ 真机 | Finding 1.0：字段/ROS 时间/30s 窗口/按 label 半径/`discarded`/history；`frame_seq=10`、`frame_size=1280×720` |
