@@ -146,8 +146,8 @@ orange 检测器中断后
                           同帧双目标/连续双目标 acquire 尚未做）
 动态遮挡/复杂场景：未系统测试
 local_map 高度/净空：仍有不可靠性
-A* 执行/offboard：短程 2.55 m SITL 正常 1/1 + 碰撞注入 1/1；
-                  长距离/动态障碍未做；桥默认关闭
+A* 执行/offboard：2.55 m 正常 1/1 + 碰撞注入 1/1；5 m/8 m 各 1/1；
+                  >10 m/多房间/动态障碍未做；桥默认关闭
 ```
 
 2026-12-04 检测链路变化见 [PLAN_P0_PERCEPTION.md](PLAN_P0_PERCEPTION.md)：
@@ -165,6 +165,8 @@ acquire 中停检测器 12 s → `acquire_target_lost` → 扫描中重启 →
 `BEST_LABEL` 分别选 orange/cone，best 2/2 只发选定 label。
 短程 A* offboard 见 [VERIFICATION_20261206_ASTAR.md](VERIFICATION_20261206_ASTAR.md)：
 2.55 m 正常 1/1 + 碰撞注入 1/1；桥默认关闭。
+中距离见 [VERIFICATION_20261206_ASTAR_RANGE.md](VERIFICATION_20261206_ASTAR_RANGE.md)：
+5 m/8 m 各 1/1，现有场景无改。
 
 P0.1/P0.2：Qwen 语义复核、颜色掩码深度、原子 image/depth + 相机同 stamp
 位姿 + RELIABLE QoS + TTL 4；最终 **cone 3/3 + orange 3/3**（同场景/同点位），

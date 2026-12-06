@@ -1,3 +1,25 @@
+## [2026-12-06] A* 中距离扩展 5 m / 8 m（现有场景）
+
+- `local_map extent` 从 8 m 放大到 12 m（ROS 参数，不改 UE/场景）；
+- A* 目标扩展到 5 m / 8 m；`map_radius_m=12`；
+- 新增任务 `examples/tasks/astar_mid_5m.json`、
+  `astar_long_8m.json`；
+- 修复 `scripts/astar_preview.py` 的 `UnboundLocalError`（`main()` 内重复
+  `import json`），现在 `--goal-east/--goal-north` 可正常预览；
+- 2 m 空中预检：5 m path 4.95 m、8 m path 8.13 m，高度带无障碍；
+- 实飞：
+  - 5 m：`astar_done` 17.0 s、距目标 **0.33 m**，实际位移约 4.6–4.9 m；
+  - 8 m：`astar_done` 26.1 s、距目标 **0.26 m**，实际位移约 7.8 m；
+  - 两轮桥 `allowed=True` + heartbeat 新鲜，PX4 velocity offboard，
+    无 abort/显著碰撞；
+- 边界：路径高度带无障碍，本轮验证距离/跟随/安全门，不是强绕障；
+  >10 m/多房间/动态障碍未做；
+- 单测 **384 passed / 2 skipped**；证据
+  `docs/VERIFICATION_20261206_ASTAR_RANGE.md`、计划
+  `docs/PLAN_P2_ASTAR_RANGE.md`、`logs/stability/astar_range_20261206/`。
+
+---
+
 ## [2026-12-06] 短程 A* offboard 正常 1/1 + 碰撞注入 1/1
 
 - 新增 TaskSpec `astar` step（距起飞点 0.5–10 m，`timeout_s` 5–60 s）；

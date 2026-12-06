@@ -33,6 +33,7 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 > 两目标都确认；`best` 按 `BEST_LABEL` 只发选定 label，两轮 2/2。
 > 短程 A* offboard：2.55 m 目标正常 **1/1**（`astar_done` 0.28 m）；
 > 碰撞注入 **1/1**（task abort + 桥闭锁 + land），桥默认仍关闭。
+> A* 中距离扩展：现有场景 **5 m 1/1 + 8 m 1/1**（距目标 0.33/0.26 m）。
 > 未完成：真实移动物体、同帧/连续双目标 acquire、长距离/动态障碍 A*、真机
 > 场景未改动，A* 桥默认关闭。
 
@@ -347,6 +348,12 @@ ros2 launch planner astar.launch.py \
 # 3) 任务里用 astar step（距起飞点 <=10 m）
 FLY_TASK_CONFIRM=1 python3 scripts/fly_task.py \
   --task-json examples/tasks/astar_short.json --execute
+
+# 中距离：5 m / 8 m（现有场景，不改 UE）
+FLY_TASK_CONFIRM=1 python3 scripts/fly_task.py \
+  --task-json examples/tasks/astar_mid_5m.json --execute
+FLY_TASK_CONFIRM=1 python3 scripts/fly_task.py \
+  --task-json examples/tasks/astar_long_8m.json --execute
 ```
 
 安全门：`enabled + allow_flight + /mission/astar_enable + 心跳 +
@@ -441,7 +448,8 @@ HANDOFF.md                    给后续 Agent 的详细交接
                           真实丢失→重捕获→继续接近 2/2（同场景/同点位）
 真实移动物体：未测试
 多目标：双 prompt + best label 已 2/2；同帧双目标/连续双目标 acquire 未做
-A* offboard：短程 2.55 m 正常 1/1 + 碰撞注入 1/1；长距离/动态障碍未做
+A* offboard：短程 2.55 m 正常 1/1 + 碰撞注入 1/1；
+             中距离 5 m / 8 m 各 1/1；长距离/动态障碍未做
 local_map 高度/净空：仍有不可靠性
 SAR 闭环：未重新基线
 ```
@@ -470,13 +478,13 @@ SAR 闭环：未重新基线
 - 动态：必须 fresh；
 - 明确默认值和任务级切换。
 
-### P2：A* 执行链（短程已完成）
+### P2：A* 执行链（短程 + 中距离已完成）
 
 - 碰撞监视接入 abort：已完成；
-- 净空门/follower/桥/仲裁器联调：短程 2.55 m 已实际 offboard；
+- 净空门/follower/桥/仲裁器联调：2.55 m、5 m、8 m 已实际 offboard；
 - 显式授权短程 SITL：`allow_flight` + mission enable + heartbeat 门；
 - 桥保持默认关闭；
-- 剩余：长距离/复杂障碍、动态障碍、真机。
+- 剩余：>10 m/多房间、动态障碍、真机。
 
 ### P3：搜索/SAR
 
@@ -503,10 +511,12 @@ SAR 闭环：未重新基线
 - [docs/PLAN_P0_REACQUIRE.md](docs/PLAN_P0_REACQUIRE.md) — 真实重捕获计划
 - [docs/PLAN_P0_MULTITARGET.md](docs/PLAN_P0_MULTITARGET.md) — 多目标/提示词选择计划
 - [docs/PLAN_P0_ASTAR_OFFBOARD.md](docs/PLAN_P0_ASTAR_OFFBOARD.md) — 短程 A* offboard 计划
+- [docs/PLAN_P2_ASTAR_RANGE.md](docs/PLAN_P2_ASTAR_RANGE.md) — A* 5 m/8 m 扩展计划
 - [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md) — 实飞/稳定性证据
 - [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md) — 重捕获证据
 - [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md) — 多目标证据
 - [docs/VERIFICATION_20261206_ASTAR.md](docs/VERIFICATION_20261206_ASTAR.md) — 短程 A* offboard 证据
+- [docs/VERIFICATION_20261206_ASTAR_RANGE.md](docs/VERIFICATION_20261206_ASTAR_RANGE.md) — A* 5 m/8 m 证据
 - [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) — 未决项
 - [CHANGELOG.md](CHANGELOG.md) — 变更历史
 

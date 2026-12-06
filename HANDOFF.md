@@ -1,11 +1,11 @@
 # 项目交接文档（给后续 Agent）
 
-> 交接日期：2026-11-10（2026-12-06 追加重捕获/多目标/A* offboard）
+> 交接日期：2026-11-10（2026-12-06 追加重捕获/多目标/A* 5–8 m）
 > 项目：ROS 2 + PX4 + AirSim + VLM 的视觉搜索导航原型
 > 当前测试：**384 passed / 2 skipped**（全仓，2026-12-06 实测）
 > 当前状态：服务端 VLM 与 UE/AirSim 已启动；本地飞行栈已停；场景未改动、工作区干净。
-> 下次入口：长距离/动态障碍 A*、SAR 基线、真实移动目标；
-> 重捕获 2/2、多目标 prompt 2/2、短程 A* offboard 1/1 + 碰撞注入 1/1 已完成。
+> 下次入口：>10 m/多房间 A*、SAR 基线、真实移动目标；
+> 重捕获 2/2、多目标 prompt 2/2、A* 2.55/5/8 m 已完成。
 
 ---
 
@@ -55,12 +55,13 @@ bash scripts/bringup_legacy.sh with_detector:=true \
   360° 扫描两目标都确认；`BEST_LABEL` 分别选 orange / cone，`best` 2/2
   只发选定 label；Qwen 按 label 复核。证据
   `docs/VERIFICATION_20261206_MULTITARGET.md`。
-- **2026-12-06 短程 A* offboard**：`astar` step + mission enable + 仲裁器
+- **2026-12-06 A* offboard**：`astar` step + mission enable + 仲裁器
   astar 源；2.55 m 正常 1/1（`astar_done` 0.28 m），碰撞注入 1/1
-  （task abort + 桥闭锁 + land）；桥默认仍关闭，心跳 2 s 门。
-  证据 `docs/VERIFICATION_20261206_ASTAR.md`。
+  （task abort + 桥闭锁 + land）；5 m 1/1（0.33 m）、8 m 1/1（0.26 m）。
+  桥默认仍关闭，心跳 2 s 门。证据 `docs/VERIFICATION_20261206_ASTAR.md`、
+  `docs/VERIFICATION_20261206_ASTAR_RANGE.md`。
 - 重捕获证据：`docs/VERIFICATION_20261206_REACQUIRE.md`。
-- 样本仍小：连续 6/6 + 重捕获 2/2 + 多目标 2/2 + 短程 A* 1/1；
+- 样本仍小：连续 6/6 + 重捕获 2/2 + 多目标 2/2 + A* 2.55/5/8 m；
   不能外推为全场景稳定。
 - **AirSim z 漂移坑**：停 PX4 后若调用 AirSim `reset()`，再启动 PX4 可能出现
   `z=-77/-95`（x/y/ep 正常）。新的 `local_position_sane` 会拒绝起飞；
@@ -69,10 +70,12 @@ bash scripts/bringup_legacy.sh with_detector:=true \
   [docs/PLAN_P0_REACQUIRE.md](docs/PLAN_P0_REACQUIRE.md)、
   [docs/PLAN_P0_MULTITARGET.md](docs/PLAN_P0_MULTITARGET.md)、
   [docs/PLAN_P0_ASTAR_OFFBOARD.md](docs/PLAN_P0_ASTAR_OFFBOARD.md)、
+  [docs/PLAN_P2_ASTAR_RANGE.md](docs/PLAN_P2_ASTAR_RANGE.md)、
   [docs/VERIFICATION_20261205.md](docs/VERIFICATION_20261205.md)、
   [docs/VERIFICATION_20261206_REACQUIRE.md](docs/VERIFICATION_20261206_REACQUIRE.md)、
   [docs/VERIFICATION_20261206_MULTITARGET.md](docs/VERIFICATION_20261206_MULTITARGET.md)、
-  [docs/VERIFICATION_20261206_ASTAR.md](docs/VERIFICATION_20261206_ASTAR.md)。
+  [docs/VERIFICATION_20261206_ASTAR.md](docs/VERIFICATION_20261206_ASTAR.md)、
+  [docs/VERIFICATION_20261206_ASTAR_RANGE.md](docs/VERIFICATION_20261206_ASTAR_RANGE.md)。
 
 ### 0.3 本项目的定位
 
@@ -91,7 +94,7 @@ bash scripts/bringup_legacy.sh with_detector:=true \
 
 ```text
 同帧双目标 / 一次任务连续 acquire 双目标
-长距离/复杂障碍/动态障碍 A*
+>10 m/多房间/动态障碍 A*
 真实移动物体
 真机
 完整 SAR 闭环
@@ -549,8 +552,9 @@ TaskSpec astar step
 - A* 能规划真实远墙路径；
 - follower 能输出候选；
 - 桥默认关闭；
-- **2026-12-06 已完成短程 2.55 m offboard 正常 1/1 + 碰撞注入 1/1**；
-- 长距离/复杂障碍/动态障碍未做；
+- **2026-12-06 已完成 2.55 m offboard 正常 1/1 + 碰撞注入 1/1**；
+- **5 m 1/1（0.33 m）、8 m 1/1（0.26 m）**，现有场景无改；
+- >10 m/多房间、动态障碍未做；
 - 不要让桥默认打开；
 - 不要用 `allow_flight=true` 做未授权飞行。
 
@@ -618,7 +622,7 @@ python3 -m pytest -q ros2_px4_ws/src
 不要引用：
 
 - 同帧双目标/一次任务连续 acquire 双目标成功（尚未完成）；
-- 长距离/复杂障碍/动态障碍 A* 成功（尚未完成）；
+- >10 m/多房间/动态障碍 A* 成功（尚未完成）；
 - 真实移动物体成功（尚未完成）；
 - 旧场景绿/红立方体或旧 SAR 数字（场景已变化）。
 
@@ -640,13 +644,13 @@ python3 -m pytest -q ros2_px4_ws/src
 - 明确任务参数默认值和切换条件；
 - 不要把 open-loop 当通用策略。
 
-### P2：A* 执行链（短程已完成）
+### P2：A* 执行链（短程 + 5/8 m 已完成）
 
 - 碰撞监视接入 abort：已完成；
-- follower/净空门/桥/仲裁器联调：短程 2.55 m 已实际 offboard；
-- 显式 allow_flight 下做短程低速 SITL：已完成；
+- follower/净空门/桥/仲裁器联调：2.55/5/8 m 已实际 offboard；
+- 显式 allow_flight 下做低速 SITL：已完成；
 - 桥保持默认关闭；
-- 剩余：长距离/复杂障碍、动态障碍、真机。
+- 剩余：>10 m/多房间、动态障碍、真机。
 
 ### P3：搜索/SAR
 

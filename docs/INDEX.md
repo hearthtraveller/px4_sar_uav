@@ -18,6 +18,8 @@
 | [VERIFICATION_20261206_MULTITARGET.md](VERIFICATION_20261206_MULTITARGET.md) | 2026-12-06 多目标 2/2 证据 |
 | [PLAN_P0_ASTAR_OFFBOARD.md](PLAN_P0_ASTAR_OFFBOARD.md) | 2026-12-06 短程 A* offboard 计划 |
 | [VERIFICATION_20261206_ASTAR.md](VERIFICATION_20261206_ASTAR.md) | 2026-12-06 短程 A* offboard 证据 |
+| [PLAN_P2_ASTAR_RANGE.md](PLAN_P2_ASTAR_RANGE.md) | 2026-12-06 A* 5 m/8 m 扩展计划 |
+| [VERIFICATION_20261206_ASTAR_RANGE.md](VERIFICATION_20261206_ASTAR_RANGE.md) | 2026-12-06 A* 5 m/8 m 证据 |
 | [RESULTS.md](RESULTS.md) | 能力矩阵、真机证据、测试数；A* Path 节点 |
 | [DEMO.md](DEMO.md) | 当前推荐 demo/入口 + 历史步骤 |
 | [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) | 未决/已拍板/已关闭 |
@@ -39,9 +41,10 @@
   多目标 prompt + best label **2/2**（orange/cone 各一轮 360° 扫描）。
   短程 A* offboard：正常 **1/1**（2.55 m，`astar_done` 0.28 m）+
   碰撞注入 **1/1**（task abort + 桥闭锁 + land）。
-  下一步长距离/动态障碍 A*、同帧/连续双目标 acquire、真实移动目标。
+  A* 中距离：**5 m 1/1（0.33 m）+ 8 m 1/1（0.26 m）**，现有场景无改。
+  下一步 >10 m/多房间、动态障碍、同帧/连续双目标 acquire、真实移动目标。
 - `local_map` 高度层/净空仍有不可靠性。
-- A* 仅短程 SITL；长距离/动态障碍未做。
+- A* 仅到 8 m SITL；>10 m/多房间/动态障碍未做。
 - 旧场景 search/SAR 数字不能沿用；场景已重置。
 
 ## 当前已验证（摘要）
@@ -50,8 +53,8 @@
 - **静态目标 open-loop**：orange 1.89 m；cone standoff6 停在距真实目标约4.13 m，无碰撞。
 - **目标生命周期**：跳变拒绝/持续确认、丢失遥测、hold/yaw/±90°扫描、连续丢失失败返航。
 - **安全**：净空门、反盲侧移、Ground 轻接触过滤、A* 桥双授权默认关闭。
-- **A***：真实远墙 Path 34.39 m（规划层）；2026-12-06 短程 2.55 m
-  实际 velocity offboard（正常 1/1 + 碰撞注入 1/1）。
+- **A***：真实远墙 Path 34.39 m（规划层）；2026-12-06 2.55/5/8 m
+  实际 velocity offboard（短程正常 + 碰撞注入 + 中距离）。
 - **检测链路（2026-12-04，地面）**：`victim_detector(dino)` 订阅相机/深度/PX4，
   墙面大框与贴边目标被拒；合成目标接受，`best_meta.age_s=0`；停发后不重发。
 - **起飞前状态门**：位置量级/EKF 误差门已加，实测拦截 PX4 z 漂移（-77.7/-94.8）。
@@ -68,6 +71,8 @@
 - **P2 短程 A* offboard**：`astar` step + mission enable + 仲裁器 astar 源；
   正常 1/1（2.55 m / `astar_done` 0.28 m），碰撞注入 1/1
   （task abort + 桥闭锁 + land）；心跳 2 s 门；桥默认关闭。
+- **P2.1 A* 中距离**：现有场景 5 m / 8 m 各 1/1，距目标 0.33/0.26 m；
+  路径高度带无障碍，验证距离/跟随/安全门，不是强绕障。
 - **测试**：384 passed / 2 skipped（全仓）。
 
 ## 历史/背景文档（保留，不作为当前结论）
