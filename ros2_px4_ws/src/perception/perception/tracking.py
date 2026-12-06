@@ -22,6 +22,16 @@ def label_matches(label, selected) -> bool:
     return label == selected or selected in label or label in selected
 
 
+def world_up_ok(world, max_up_m) -> bool:
+    """目标世界高度门：拒绝明显高于地面目标的假阳性。
+
+    ``max_up_m <= 0`` 或 ``world is None`` 时不过滤（兼容旧行为）。
+    """
+    if world is None or max_up_m is None or float(max_up_m) <= 0.0:
+        return True
+    return float(world[2]) <= float(max_up_m)
+
+
 def bbox_iou(a, b) -> float:
     ax1, ay1, ax2, ay2 = a
     bx1, by1, bx2, by2 = b

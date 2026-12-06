@@ -197,6 +197,9 @@ class TaskSpec:
                         and center_distance + float(p.get('radius_m', 10.0))
                         > self.geofence_radius_m):
                     raise TaskError('search 区域超出围栏（中心距 + 半径 > geofence）')
+            if 'timeout_s' in p:
+                _check_range('search.timeout_s', float(p['timeout_s']),
+                             10.0, 600.0)
             target = p.get('target') or {}
             if not isinstance(target, dict) or 'kind' not in target:
                 raise TaskError('search.target 必须是含 kind 的对象')

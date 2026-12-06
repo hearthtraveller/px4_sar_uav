@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from perception.detectors import Detection
-from perception.tracking import TargetTracker, bbox_iou, label_matches
+from perception.tracking import (TargetTracker, bbox_iou, label_matches,
+                                 world_up_ok)
 
 
 def _det(x1=0.0, y1=0.0, x2=10.0, y2=20.0, score=0.5, label='target'):
@@ -89,3 +90,10 @@ def test_label_matches_prefix_and_empty():
     assert label_matches('cone', 'cone')
     assert not label_matches('cone', 'orange')
     assert label_matches('anything', '')
+
+
+def test_world_up_gate_rejects_high_false_positive():
+    assert world_up_ok((1.0, 2.0, 1.5), 6.0)
+    assert world_up_ok((1.0, 2.0, 6.5), 0.0)
+    assert not world_up_ok((1.0, 2.0, 6.5), 6.0)
+    assert world_up_ok(None, 6.0)

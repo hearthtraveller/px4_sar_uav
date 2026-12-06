@@ -9,6 +9,7 @@
 #   TARGET_PROMPTS    逗号分隔的多个 prompt，例如 "orange ball,cone"；
 #                     设置后覆盖第一个参数，每个 prompt 独立跑 DINO
 #   BEST_LABEL        /perception/best 只发布该 label（空=最高分）
+#   MAX_WORLD_UP_M    目标世界高度上限，默认 6.0 m；0=关闭（场景目标均低于 6 m）
 #   DINO_URL          默认 http://127.0.0.1:18082/detect
 #   MIN_SCORE         默认 0.4
 #   BOX_THRESHOLD     默认 0.4（传给 DINO）
@@ -28,6 +29,7 @@ source "${_dir}/env.sh" >/dev/null 2>&1
 prompt="${1:-orange ball}"
 target_prompts="${TARGET_PROMPTS:-${prompt}}"
 best_label="${BEST_LABEL:-}"
+max_world_up="${MAX_WORLD_UP_M:-6.0}"
 min_score="${2:-${MIN_SCORE:-0.4}}"
 box_threshold="${3:-${BOX_THRESHOLD:-0.4}}"
 dino_url="${DINO_URL:-http://127.0.0.1:18082/detect}"
@@ -35,12 +37,17 @@ max_area_ratio="${MAX_AREA_RATIO:-0.5}"
 verify_backend="${VERIFY_BACKEND:-qwen}"
 qwen_url="${QWEN_URL:-http://127.0.0.1:18081/v1/chat/completions}"
 qwen_timeout="${QWEN_TIMEOUT:-3.0}"
+best_label_args=()
+if [ -n "${best_label}" ]; then
+  best_label_args=(-p "best_label:=${best_label}")
+fi
 
 exec ros2 run perception victim_detector --ros-args \
   -p detector:=dino \
   -p target_prompt:="${prompt}" \
   -p target_prompts:="${target_prompts}" \
-  -p best_label:="${best_label}" \
+  "${best_label_args[@]}" \
+  -p max_world_up_m:="${max_world_up}" \
   -p dino_url:="${dino_url}" \
   -p min_score:="${min_score}" \
   -p dino_box_threshold:="${box_threshold}" \

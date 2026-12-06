@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "source_text": "SAR baseline orange: 4x4 m search + 360 scan, proxy target",
+  "altitude_m": 2.0,
+  "altitude_frame": "REL",
+  "max_speed_mps": 0.4,
+  "max_duration_s": 240.0,
+  "geofence_radius_m": 50.0,
+  "coordinate_frame": "map",
+  "steps": [
+    {
+      "type": "takeoff",
+      "params": {
+        "altitude_m": 2.0
+      }
+    },
+    {
+      "type": "search",
+      "params": {
+        "shape": "rectangle",
+        "center_east_m": 8.0,
+        "center_north_m": 8.0,
+        "width_m": 4.0,
+        "height_m": 4.0,
+        "spacing_m": 2.0,
+        "angle_deg": 0.0,
+        "acquire_target": false,
+        "allow_forward_only_unknown": true,
+        "target": {
+          "kind": "any",
+          "label": "orange ball"
+        },
+        "dwell_s": 2.0,
+        "target_jump_accept": false,
+        "timeout_s": 200.0
+      }
+    },
+    {
+      "type": "scan",
+      "params": {
+        "seconds": 40.0,
+        "step_deg": 45.0,
+        "dwell_s": 3.0,
+        "rate_deg_s": 20.0,
+        "target_jump_accept": false
+      }
+    },
+    {
+      "type": "hover",
+      "params": {
+        "seconds": 2.0
+      }
+    },
+    {
+      "type": "land",
+      "params": {}
+    }
+  ]
+}

@@ -1182,7 +1182,9 @@ class TaskExecutor(Node):
         self._target_hold_until = 0.0
         self._target_hold_count = 0
         self._target_world = None
-        self._last_confirmed_target = None
+        # 不在这里清空 _last_confirmed_target：跨 step（search→scan→hover）
+        # 仍需静态跳变门，否则 hover 会把 50 m 外假目标当成新 finding。
+        # 目标丢失/新任务开始时已有显式清空。
         self._last_jump_report_at = 0.0
         self._last_stale_target_report_at = 0.0
         self._last_search_forward_report_at = 0.0
@@ -2260,6 +2262,9 @@ class TaskExecutor(Node):
 
     def _step_timeout(self, step) -> float:
         if step.type == 'search' and self._search_wps:
+            requested = step.params.get('timeout_s')
+            if requested is not None:
+                return max(10.0, float(requested))
             flat = [(point[0], point[1]) for point in self._search_wps]
             budget = estimate_duration_s(flat, self._spec.max_speed_mps)
             if step.params.get('acquire_target'):

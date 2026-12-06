@@ -33,7 +33,7 @@ from .detectors import filter_detection_gates, make_detector
 from .geometry import (CameraIntrinsics, depth_bbox_mode, depth_patch_median,
                        pixel_to_body_flu, pixel_to_world_enu, scale_pixel)
 from .qwen_verify import crop_bgr_to_jpeg, crop_bounds, verify_crop
-from .tracking import TargetTracker, label_matches
+from .tracking import TargetTracker, label_matches, world_up_ok
 
 
 def _msg_stamp(msg) -> float:
@@ -136,6 +136,7 @@ class VictimDetector(Node):
         self.declare_parameter('health_topic', '/perception/health')
         self.declare_parameter('health_rate_hz', 2.0)
         self.declare_parameter('max_frame_age_s', 2.0)
+        self.declare_parameter('max_world_up_m', 0.0)
 
         self._min_score = float(self.get_parameter('min_score').value)
         self._max_rate_s = 1.0 / max(float(self.get_parameter('max_rate_hz').value), 0.1)
@@ -166,6 +167,8 @@ class VictimDetector(Node):
         self._clip_min_area_ratio = float(
             self.get_parameter('clip_min_area_ratio').value)
         self._max_frame_age = float(self.get_parameter('max_frame_age_s').value)
+        self._max_world_up = float(
+            self.get_parameter('max_world_up_m').value)
         self._use_bbox_depth_mode = bool(
             self.get_parameter('use_bbox_depth_mode').value)
         self._use_color_mask = bool(
@@ -512,6 +515,17 @@ class VictimDetector(Node):
                         world_point = pixel_to_world_enu(
                             u, v, depth, self._intrinsics, heading_enu, position_enu)
                         item['world_enu'] = [round(float(c), 2) for c in world_point]
+            if not world_up_ok(world_point, self._max_world_up):
+                reason = (f'world_up {float(world_point[2]):.2f} '
+                          f'> {self._max_world_up:.2f}')
+                self._last_rejects.append({
+                    'bbox': [round(float(v), 1) for v in
+                             (det.x1, det.y1, det.x2, det.y2)],
+                    'score': round(float(det.score), 3),
+                    'reason': reason,
+                })
+                self._reject_counts[reason] = self._reject_counts.get(reason, 0) + 1
+                continue
             detections.append(item)
             det_objects.append(det)
             worlds.append(world_point)
@@ -768,6 +782,7 @@ class VictimDetector(Node):
             'target_prompt': str(self.get_parameter('target_prompt').value),
             'target_prompts': list(self._target_prompts),
             'best_label': self._best_label,
+            'max_world_up_m': self._max_world_up,
             'frame_age_s': (None if frame_age is None else round(frame_age, 2)),
             'last_detection_age_s': (None if detection_age is None
                                      else round(detection_age, 2)),
