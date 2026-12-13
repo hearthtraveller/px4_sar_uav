@@ -1,3 +1,19 @@
+## [2026-12-13] 交接同步与中期检查材料（本地）
+
+- 更新 `HANDOFF.md`、`README.md`、`docs/INDEX.md` 到 2026-12-13 当前状态；
+- 当前 `dev` 领先 `origin/dev` 多个提交（以 git status 为准），最新功能提交 `fa5a86e`；`main@32b7008`，仍无 push 凭据；
+- 本地生成 `midterm_review_2026/`：
+  - `中期检查报告_文本.md`
+  - `大创项目中期检查报告_逆航者_王兆阳.docx`
+  - `大创项目中期检查报告_逆航者_王兆阳.pdf`
+  - `README.md`
+- 中期材料按学校附件2模板填写，Word 统计 4 页；项目编号/经费/签字等
+  待人工确认；
+- 该目录**未提交 git**（含姓名/学号），不要直接推公开仓库；
+- 代码与飞行能力无变化，测试仍 **385 passed / 2 skipped**。
+
+---
+
 ## [2026-12-06] SAR 区域扩展 6×6 / 8×8 m（现有场景）
 
 - 新增 `examples/tasks/sar_area6_cone.json`、`sar_area8_cone.json`；

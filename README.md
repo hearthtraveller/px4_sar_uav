@@ -13,7 +13,7 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 → PX4
 ```
 
-> **当前状态（2026-12-06）**
+> **当前状态（2026-12-13）**
 > 全仓测试：**385 passed / 2 skipped**
 > 检测链路已 ROS 化：`perception/victim_detector(detector=dino)` 只订阅
 > `/airsim_camera/*` 与 PX4 状态，**不再直连 AirSim**；新增 bbox 合理性门、
@@ -39,6 +39,8 @@ ROS 2 + PX4 SITL + AirSim + VLM 的视觉搜索导航原型。
 > SAR 区域扩展：**6×6 m 3/3（144/144）+ 8×8 m 3/3（256/256）**，覆盖 100%。
 > 未完成：人员检测、真实移动物体、多目标搜索、>10 m/动态障碍 A*、真机
 > 场景未改动，A* 桥默认关闭。
+> 2026-12-13：中期检查材料已生成到本地 `midterm_review_2026/`
+> （文本 + 填写版 docx + PDF）；含姓名/学号，**未提交 git**，勿直接推公开仓库。
 
 详细交接：[HANDOFF.md](HANDOFF.md)
 VLM 搜索导航专项：[docs/VLM_NAV.md](docs/VLM_NAV.md)
