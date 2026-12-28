@@ -4,7 +4,7 @@
   <name>bringup</name>
   <version>0.1.0</version>
   <description>统一启动：一条命令拉起接口/传感器/地图/规划/任务各层节点</description>
-  <maintainer email="hassetorvalds@users.noreply.github.com">hassetorvalds</maintainer>
+  <maintainer email="181118172+hearthtraveller@users.noreply.github.com">hearthtraveller</maintainer>
   <license>TODO: License declaration</license>
 
   <exec_depend>launch</exec_depend>

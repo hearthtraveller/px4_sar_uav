@@ -4,7 +4,7 @@
   <name>mission_interfaces</name>
   <version>0.1.0</version>
   <description>任务层 Action 接口：把 TaskSpec 作为 goal 提交，反馈阶段/高度，结果带报告路径</description>
-  <maintainer email="hassetorvalds@users.noreply.github.com">hassetorvalds</maintainer>
+  <maintainer email="181118172+hearthtraveller@users.noreply.github.com">hearthtraveller</maintainer>
   <license>TODO: License declaration</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

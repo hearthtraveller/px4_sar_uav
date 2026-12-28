@@ -4,7 +4,7 @@
   <name>mission</name>
   <version>0.1.0</version>
   <description>任务层：航点状态机（起飞、航点巡航、降落），不直接接触 PX4 消息</description>
-  <maintainer email="hassetorvalds@users.noreply.github.com">hassetorvalds</maintainer>
+  <maintainer email="181118172+hearthtraveller@users.noreply.github.com">hearthtraveller</maintainer>
   <license>TODO: License declaration</license>
 
   <depend>rclpy</depend>

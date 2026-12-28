@@ -4,7 +4,7 @@
   <name>perception</name>
   <version>0.1.0</version>
   <description>人员/目标检测：RGB(+深度) → 检测框 + 世界系位置（ENU），只观测不发飞控指令</description>
-  <maintainer email="hassetorvalds@users.noreply.github.com">hassetorvalds</maintainer>
+  <maintainer email="181118172+hearthtraveller@users.noreply.github.com">hearthtraveller</maintainer>
   <license>TODO: License declaration</license>
 
   <depend>rclpy</depend>

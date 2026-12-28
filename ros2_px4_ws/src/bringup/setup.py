@@ -16,8 +16,8 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='hassetorvalds',
-    maintainer_email='hassetorvalds@users.noreply.github.com',
+    maintainer='hearthtraveller',
+    maintainer_email='181118172+hearthtraveller@users.noreply.github.com',
     description='统一启动：一条命令拉起各层节点',
     license='TODO: License declaration',
 )

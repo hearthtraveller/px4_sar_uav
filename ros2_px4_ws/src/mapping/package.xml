@@ -4,7 +4,7 @@
   <name>mapping</name>
   <version>0.1.0</version>
   <description>局部地图：把深度点云累积成体素障碍地图，并给出前方最近障碍距离</description>
-  <maintainer email="hassetorvalds@users.noreply.github.com">hassetorvalds</maintainer>
+  <maintainer email="181118172+hearthtraveller@users.noreply.github.com">hearthtraveller</maintainer>
   <license>TODO: License declaration</license>
 
   <depend>rclpy</depend>

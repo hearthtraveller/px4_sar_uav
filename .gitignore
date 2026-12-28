@@ -43,5 +43,8 @@ venv/
 codex-session-*.md
 px4_sar_uav_review*.md
 
+# 中期材料含个人信息，仅在本地保留
+/midterm_review_2026/
+
 # ---------- 参考仓库（本地 clone，仅作设计对照，不入库） ----------
 reference/

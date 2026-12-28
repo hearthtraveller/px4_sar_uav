@@ -4,7 +4,7 @@
   <name>planner</name>
   <version>0.1.0</version>
   <description>局部规划：基于局部障碍地图的前方避让（减速/侧移），避让后恢复原目标</description>
-  <maintainer email="hassetorvalds@users.noreply.github.com">hassetorvalds</maintainer>
+  <maintainer email="181118172+hearthtraveller@users.noreply.github.com">hearthtraveller</maintainer>
   <license>TODO: License declaration</license>
 
   <depend>rclpy</depend>

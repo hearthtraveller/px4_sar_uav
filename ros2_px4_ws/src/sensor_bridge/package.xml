@@ -4,7 +4,7 @@
   <name>sensor_bridge</name>
   <version>0.1.0</version>
   <description>传感器接入：把 AirSim 相机图像/深度以 ROS 2 话题发布</description>
-  <maintainer email="hassetorvalds@users.noreply.github.com">hassetorvalds</maintainer>
+  <maintainer email="181118172+hearthtraveller@users.noreply.github.com">hearthtraveller</maintainer>
   <license>TODO: License declaration</license>
 
   <depend>rclpy</depend>

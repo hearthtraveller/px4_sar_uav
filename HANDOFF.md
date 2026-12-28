@@ -729,7 +729,7 @@ python3 -m pytest -q ros2_px4_ws/src scripts/test_{flight_supervisor,sar_audit}.
 
 ```text
 本轮提交包括 SAR 任务、感知与飞行保护改动、评估工具、测试和仿真报告。
-本地保留 ROS 包维护者信息改动、中期材料、原始日志与 UE4 工程备份，均未纳入本轮提交。
+9 个 ROS 包的维护者信息已统一为 Git 提交所用的名称与 GitHub 隐私邮箱。中期材料、原始日志与 UE4 工程备份仅在本地保留。
 遮挡实验有两次中断，Target1 无上锁证明，Target4 手动发送仿真降落请求后上锁。已修复心跳超时保护。
 盲测四轮均完成并上锁。独立悬停中断试验已确认接地后上锁，限 SITL 定时下降。证据见 logs/sar_blind_20261226/
 原 AirSim 运行实例未重置。12 月 28 日 Windows 保留 45061，副本改用 sar_edge_61.json 的 44061。
