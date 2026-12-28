@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "source_text": "SAR wall control pair, fixed area survey (SITL)",
+  "altitude_m": 3.5,
+  "altitude_frame": "REL",
+  "max_speed_mps": 0.75,
+  "max_duration_s": 245,
+  "geofence_radius_m": 20,
+  "coordinate_frame": "map",
+  "steps": [
+    {
+      "type": "takeoff",
+      "params": {
+        "altitude_m": 3.5
+      }
+    },
+    {
+      "type": "search",
+      "params": {
+        "shape": "rectangle",
+        "center_east_m": -1.0,
+        "center_north_m": 7.75,
+        "width_m": 10.0,
+        "height_m": 5.5,
+        "spacing_m": 5.5,
+        "angle_deg": 0.0,
+        "acquire_target": false,
+        "allow_forward_only_unknown": true,
+        "target": {
+          "kind": "person",
+          "label": "mannequin"
+        },
+        "dwell_s": 1.5,
+        "timeout_s": 195,
+        "target_jump_accept": false,
+        "record_people": true,
+        "initial_observation_s": 3,
+        "first_center_look_s": 3.0
+      }
+    },
+    {
+      "type": "hover",
+      "params": {
+        "seconds": 2.0
+      }
+    },
+    {
+      "type": "land",
+      "params": {}
+    }
+  ]
+}

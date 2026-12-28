@@ -1,0 +1,12 @@
+[
+  {"directory":"Target1","target":true,"reference":[1.8,10],"visible_frame":"1798289790.785798349.jpg"},
+  {"directory":"Target2","target":true,"reference":[1.8,10],"visible_frame":"1798289967.589277622.jpg","east_limit":1.0},
+  {"directory":"Empty2","target":false},
+  {"directory":"Target3","target":true,"reference":[1.8,10],"visible_frame":"1798290264.357386665.jpg","east_limit":1.0},
+  {"directory":"Empty3","target":false},
+  {"directory":"Target4","target":true,"reference":[1.8,10],"visible_frame":"1798290679.864625652.jpg"},
+  {"directory":"Target5","target":true,"reference":[1.8,10],"visible_frame":"1798291250.265655015.jpg","east_limit":1.0},
+  {"directory":"Empty5","target":false},
+  {"directory":"Target6","target":true,"reference":[1.8,10],"visible_frame":"1798291553.292429669.jpg","east_limit":1.0},
+  {"directory":"Empty6","target":false}
+]

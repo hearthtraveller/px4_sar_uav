@@ -8,13 +8,14 @@ orange/cone 这类目标有明显颜色；在 bbox 内做 HSV 掩码，只用目
 import numpy as np
 
 from .detectors import bgr_to_hsv
+from .geometry import scale_pixel
 
 
 def color_mask_depth(bgr: np.ndarray, depth: np.ndarray, bbox, depth_size,
                      *, lower, upper, min_pixels: int = 8):
     """返回 ``(depth_m, u, v)``：bbox 内颜色掩码像素的深度中位数与质心。
 
-    坐标使用彩色图像坐标系；``depth`` 可以是不同分辨率，函数内部按比例映射。
+    坐标使用彩色图像坐标系，深度图按同相机水平视场投影。
     无足够有效像素返回 None。
     """
     if bgr is None or depth is None or depth_size is None:
@@ -43,18 +44,14 @@ def color_mask_depth(bgr: np.ndarray, depth: np.ndarray, bbox, depth_size,
     if xs.size < max(int(min_pixels), 1):
         return None
     depth_h, depth_w = depth.shape[:2]
-    dw, dh = float(depth_size[0]), float(depth_size[1])
-    if dw <= 0 or dh <= 0:
+    if tuple(depth_size) != (depth_w, depth_h) or not depth_w or not depth_h:
         return None
-    # 彩色像素 → 深度像素（彩色与深度分辨率可能不同）
-    dx = np.clip(((x1 + xs + 0.5) * dw / float(width)).astype(int),
-                 0, depth_w - 1)
-    dy = np.clip(((y1 + ys + 0.5) * dh / float(height)).astype(int),
-                 0, depth_h - 1)
-    values = depth[dy, dx].astype(float)
-    valid = values[np.isfinite(values) & (values > 0.0)]
-    if valid.size < max(int(min_pixels), 1):
+    dx, dy = scale_pixel(x1 + xs + 0.5, y1 + ys + 0.5, (width, height), depth_size)
+    in_view = (dx >= 0) & (dx < depth_w) & (dy >= 0) & (dy < depth_h)
+    values = depth[dy[in_view].astype(int), dx[in_view].astype(int)].astype(float)
+    valid = np.isfinite(values) & (values > 0.0)
+    if valid.sum() < max(int(min_pixels), 1):
         return None
-    u = float(x1 + xs.mean() + 0.5)
-    v = float(y1 + ys.mean() + 0.5)
-    return float(np.median(valid)), u, v
+    u = float(x1 + xs[in_view][valid].mean() + 0.5)
+    v = float(y1 + ys[in_view][valid].mean() + 0.5)
+    return float(np.median(values[valid])), u, v

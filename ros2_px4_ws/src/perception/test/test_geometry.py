@@ -123,3 +123,21 @@ def test_depth_bbox_mode_clips_out_of_range():
 def test_depth_bbox_mode_tiny_bbox_returns_none():
     depth = np.full((40, 40), 7.0, dtype=np.float32)
     assert depth_bbox_mode(depth, (10, 10, 11, 11)) is None
+
+
+@pytest.mark.parametrize('v, expected', [(0, 60), (180, 150), (360, 240),
+                                         (540, 330), (720, 420)])
+def test_airsim_shared_hfov(v, expected):
+    # 16:9 RGB 和 4:3 深度图共用一个光心和水平 FOV。
+    u2, v2 = scale_pixel(240, v, (1280, 720), (640, 480))
+    assert (u2, v2) == (120, expected)
+    assert scale_pixel(u2, v2, (640, 480), (1280, 720)) == (240, v)
+    a = CameraIntrinsics.from_hfov(1280, 720, 90)
+    b = CameraIntrinsics.from_hfov(640, 480, 90)
+    np.testing.assert_allclose(pixel_to_optical(240, v, 5, a), pixel_to_optical(u2, v2, 5, b))
+
+
+def test_scale_pixel_does_not_clamp_outside_fov():
+    assert scale_pixel(320, 0, (640, 480), (1280, 720)) == (640, -120)
+    with pytest.raises(ValueError):
+        scale_pixel(5, 2, (0, 480), (1280, 720))

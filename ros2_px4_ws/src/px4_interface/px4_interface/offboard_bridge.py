@@ -210,6 +210,9 @@ class OffboardBridge(Node):
         以约 0.04 m/s 龟速下降（3 m 用约 80 s），期间 z 估计在 -2.8 到 +2.0 之间摆动。
         本通道只依赖“起飞时的高度估计 + 恒定下降速度 + 时间”，因此不受漂移影响。
         """
+        # 心跳监督每 3 秒重发，超过 2 秒的命令去重窗口。保留本次下降的计时。
+        if self._landing_started_at is not None:
+            return
         state = self._monitor.snapshot()
         altitude = abs(state.z) if state.z_valid else 0.0
         if altitude < 0.2:

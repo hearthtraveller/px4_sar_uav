@@ -1,13 +1,20 @@
 # 项目交接文档（给后续 Agent）
 
-> 交接日期：**2026-12-13**（当前）
+> 交接日期：**2026-12-28**（当前）
 > 项目：ROS 2 + PX4 + AirSim + VLM 的视觉搜索导航原型
-> 当前测试：**385 passed / 2 skipped**（全仓，2026-12-06 实测；2026-12-13 未改代码）
-> 当前状态：服务端 VLM 与 UE/AirSim 运行；本地飞行栈已停；AirSim 在原点；
-> 场景未改动；代码工作区干净，但 `midterm_review_2026/` 为本地未提交中期材料。
-> 当前 git：`dev` 领先 `origin/dev` **多个提交**（以 `git status` 为准）；最新功能提交 `fa5a86e`；`main@32b7008`；
-> 本机没有 GitHub 凭据，尚未 push。
-> 下次入口：中期检查材料补填/答辩准备；或 orange 6×6/8×8、多目标 findings、
+> 当前测试（含 scripts/test_flight_supervisor.py 和 scripts/test_sar_audit.py）默认环境 **518 passed / 2 skipped**，PYTHONNOUSERSITE=1 **519 passed / 1 skipped**。
+> [区域评估更新](docs/VERIFICATION_20261213_SAR_EVALUATION.md) 已接入任务报告和 scripts/evaluate_sar.py。
+> 12 轮的搜索阶段确认位置均在区外。另见[四组静态人体模型对照](docs/VERIFICATION_20261213_SAR_MANNEQUIN.md)。
+> [多人搜索与人形干扰验证](docs/VERIFICATION_20261228_MULTI.md)完成四次 SITL 飞行。三人场景从记录 2 人到记录 3 人，两次空区无误报。复测的三人都在搜索前建轨，搜索期间新增 0 人。
+> [人员记录时限与时间戳验证](docs/VERIFICATION_20261228_LATENCY.md)修复了目标年龄误报为零的问题。主动接近默认 2 秒。仅开启 `static_mannequin` 的被动记录使用 2.5 秒，已完成 17 轮日志回放和本机 ROS 回环。
+> [下缘人体候选复飞与新布局盲测](docs/VERIFICATION_20261228_EDGE.md)中，A1 复飞恢复检出。四次独立 SITL 盲测中两次有模型均检出，两次空区均无误报。实验开关 `ALLOW_BOTTOM_PEOPLE=true` 默认关闭。
+> [换布局盲测与心跳中断验证](docs/VERIFICATION_20261226_BLIND.md)中，两个有目标场景确认 1 个，两个空区均无误报。独立 SITL 悬停试验中，末次心跳后 14.201 秒接地、16.471 秒上锁。
+> [遮挡与空区对照](docs/VERIFICATION_20261226_OCCLUSION.md)中，原航线两次确认 1 次，增加首航点朝区域中心观察 3 秒后，两次均确认模型。仅限同一布局的 SITL 小样本。
+> 12 月 13 日的 [ROS 多目标记录与区域搜索仿真](docs/VERIFICATION_20261213_SAR_ROS.md)完成四组静态回放、混合场景飞行和锥桶回归。区内记录 1 个模型，搜索期间新增 0 个。
+> 用户已允许按需编辑 UE4 环境，改动前先备份。已备份并仅编辑副本。两次中断见遮挡报告，完整样本均有上锁记录。
+> 已验证 AirSim 取帧和服务端推理。工作区状态以 git status 为准，`midterm_review_2026/` 为本地未提交中期材料。
+> 本轮在 `dev` 本地提交，尚未推送。用 `git log -1 --oneline` 和 `git status -sb` 核对最新提交与工作区。
+> 下次优先在新布局里验证相邻模型从遮挡后轮流出现。静态关联开关 STATIC_MANNEQUIN=true 仅做过离线回放和单测。其它方向包括 orange 6×6/8×8、
 > 人员/移动目标、多房间 A*；重捕获 2/2、多目标 2/2、A* 2.55/5/8 m、
 > SAR 4×4/6×6/8×8 已完成。
 
@@ -17,7 +24,7 @@
 
 ### 0.1 用户约束
 
-- 可以在 AirSim 中任意测试，**但不要改动现有飞行环境布置**；
+- 2026-12-13 用户允许按需编辑 UE4，**改动前先备份**。建议使用地图副本，保留原始基线。
 - 不要用 `simSpawnObject` / `simDestroyObject` / 运行时改物体位姿来“制造成功”；
 - 目标定位只能使用相机/深度/位姿，**不能用 AirSim 物体坐标作弊**；
 - 默认不接 offboard；桥默认关闭，必须有显式授权；
@@ -225,7 +232,7 @@ allow_flight=false
 ### 1.6 测试与安全基础设施
 
 ```text
-385 passed / 2 skipped
+默认环境 518 passed / 2 skipped，PYTHONNOUSERSITE=1 为 519 passed / 1 skipped
 ```
 
 已有：
@@ -635,13 +642,13 @@ TaskSpec astar step
 ## 10. 测试与证据
 
 ```bash
-python3 -m pytest -q ros2_px4_ws/src
+python3 -m pytest -q ros2_px4_ws/src scripts/test_{flight_supervisor,sar_audit}.py
 ```
 
 当前：
 
 ```text
-385 passed / 2 skipped
+默认环境 518 passed / 2 skipped，PYTHONNOUSERSITE=1 为 519 passed / 1 skipped
 ```
 
 当前可引用的飞行证据：
@@ -695,13 +702,13 @@ python3 -m pytest -q ros2_px4_ws/src
 - 4×4 m：cone 3/3 + orange 3/3，覆盖 64/64；
 - 6×6 m：cone 3/3，覆盖 144/144；
 - 8×8 m：cone 3/3，覆盖 256/256；
-- 剩余：人员检测、移动目标、多目标搜索、多房间/复杂遮挡。
+- 已完成静态人体模型的多人 SITL 对照。下一轮让目标在搜索开始后才可见，单独统计搜索期间新增人数和重复记录。
 
 ### P4：多目标/动态物体
 
 - 同帧双目标 / 一次任务连续 acquire 双目标；
 - 真实移动目标；
-- 人员检测（后置）。
+- 静态假人的水平关联限制已通过两份同场景回放，各 30/30。下一步在独立布局中验证相邻模型从遮挡后依次出现时的轨迹编号。
 
 ---
 
@@ -712,23 +719,26 @@ python3 -m pytest -q ros2_px4_ws/src
 3. 不启动飞行，先确认 AirSim、PX4、ROS、VLM 服务；
 4. 用 target-only 验证 DINO/Qwen；
 5. 不要立即接 offboard；
-6. 不要改场景布局；
+6. 如需调整场景，先备份并保留原始基线；
 7. 不要用物体坐标做目标定位；
 8. 任何新飞行先写清安全边界和验收条件。
 
 ---
 
-## 13. 当前收尾状态（2026-12-13）
+## 13. 当前收尾状态（2026-12-28）
 
 ```text
-git：dev 领先 origin/dev 多个提交（以 git status 为准）；最新功能提交 fa5a86e；main@32b7008；无 push 凭据
-工作区：代码干净；midterm_review_2026/ 为未提交本地中期材料（含个人信息）
-链路：本地 PX4/ROS/检测器/supervisor 已停
-AirSim：运行中，原点已恢复
-场景：未改动
-UE4：未修改
-测试：385 passed / 2 skipped
-服务端：VLM/UE/AirSim 保持运行
+本轮提交包括 SAR 任务、感知与飞行保护改动、评估工具、测试和仿真报告。
+本地保留 ROS 包维护者信息改动、中期材料、原始日志与 UE4 工程备份，均未纳入本轮提交。
+遮挡实验有两次中断，Target1 无上锁证明，Target4 手动发送仿真降落请求后上锁。已修复心跳超时保护。
+盲测四轮均完成并上锁。独立悬停中断试验已确认接地后上锁，限 SITL 定时下降。证据见 logs/sar_blind_20261226/
+原 AirSim 运行实例未重置。12 月 28 日 Windows 保留 45061，副本改用 sar_edge_61.json 的 44061。
+多人实验四轮已上锁，原图和延迟曲线见 logs/sar_multi_20261228/evidence.html，复测日志在 logs/sar_fresh_20261228/。
+A1 复飞及 C、D 两组新盲测均已上锁。日志见 logs/sar_edge_20261228/，原编辑器仍监听 45000。
+混合场景复核见 logs/sar_ros_20261213/mixed/reviewed.md，原始报告未区分预先跟踪
+UE4：原工程校验无改动，独立副本 E:/UEprojects/SAR_Blocks_20261213 中已有四张静态对照地图、两张遮挡地图、八张盲测地图和四张多人对照地图
+测试：默认环境 518 passed / 2 skipped，PYTHONNOUSERSITE=1 为 519 passed / 1 skipped
+收尾复核时，三人及空区飞行评估和两份分批出现回放均与本地存档逐字节一致。未启动新航次或调整服务。
 ```
 
 中期材料：`midterm_review_2026/`（文本 + 填写版 docx + PDF）。

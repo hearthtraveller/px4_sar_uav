@@ -113,12 +113,15 @@ class FindingsBook:
     def _radius_for(self, label):
         return self._radius_by_label.get(label, self._radius)
 
-    def _nearest(self, world_enu, label=None):
+    def _nearest(self, world_enu, label=None, exclude_ids=(), *, horizontal=False):
         best, best_dist = None, None
         for item in self._items:
+            if item.finding_id in exclude_ids:
+                continue
             if label is not None and item.label != label:
                 continue
-            distance = math.dist(item.world_enu, world_enu)
+            distance = (math.dist(item.world_enu[:2], world_enu[:2]) if horizontal
+                        else math.dist(item.world_enu, world_enu))
             if best_dist is None or distance < best_dist:
                 best, best_dist = item, distance
         return best, best_dist
@@ -131,10 +134,15 @@ class FindingsBook:
                       ros_stamp_ns: int = 0, clock_source: str = 'ros',
                       entry_status: str = 'confirmed', detector_hits: int = 0,
                       discarded: bool = False,
-                      discard_reason: str = '') -> Finding:
+                      discard_reason: str = '', exclude_ids=(),
+                      horizontal_radius_m=None) -> Finding:
         world = tuple(float(v) for v in world_enu)
-        item, distance = self._nearest(world, label=label)
-        same_place = item is not None and distance <= self._radius_for(label)
+        item, distance = self._nearest(world, label=label, exclude_ids=exclude_ids,
+                                       horizontal=horizontal_radius_m is not None)
+        radius = self._radius_for(label)
+        if horizontal_radius_m is not None:
+            radius = min(radius, horizontal_radius_m)
+        same_place = item is not None and distance <= radius
         in_window = (same_place
                      and float(t) - item.last_seen <= self._window)
         if same_place and (in_window or self._merge_revisits):

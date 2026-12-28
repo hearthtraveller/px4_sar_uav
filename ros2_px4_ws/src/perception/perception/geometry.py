@@ -160,9 +160,14 @@ def depth_bbox_mode(depth: np.ndarray, bbox, *, stride: int = 2,
 
 
 def scale_pixel(u: float, v: float, source_size, target_size):
-    """把 ``source_size`` 下的像素映射到 ``target_size``（RGB 与深度分辨率不同时）。"""
+    """AirSim 同相机、相同水平 FOV、方形像素的投影，坐标以图像边界为原点。
+
+    两个焦距的比例由宽度决定。宽高比不同意味着垂直视野不同。
+    保留视野外坐标，由采样端剔除。支持标量与 numpy 数组。
+    """
     sw, sh = float(source_size[0]), float(source_size[1])
     tw, th = float(target_size[0]), float(target_size[1])
-    if sw <= 0 or sh <= 0:
-        return u, v
-    return u * tw / sw, v * th / sh
+    if min(sw, sh, tw, th) <= 0:
+        raise ValueError('图像宽高必须为正')
+    scale = tw / sw
+    return u * scale, (v - sh / 2.0) * scale + th / 2.0

@@ -54,6 +54,7 @@ class Track:
     last_seen: float = 0.0
     first_seen: float = 0.0
     hits: int = 0
+    localized: bool = False
     label: str = 'target'
     score: float = 0.0
     bbox: tuple = (0.0, 0.0, 0.0, 0.0)
@@ -77,7 +78,9 @@ class Track:
 class TargetTracker:
     def __init__(self, *, gate_m: float = 2.0, iou_gate: float = 0.2,
                  confirm_hits: int = 3, ttl_s: float = 2.0,
-                 ema_alpha: float = 0.4, max_history: int = 100):
+                 ema_alpha: float = 0.4, max_history: int = 100,
+                 static_mannequin: bool = False):
+        self.static_mannequin = static_mannequin
         self.gate_m = float(gate_m)
         self.iou_gate = float(iou_gate)
         self.confirm_hits = max(int(confirm_hits), 1)
@@ -102,15 +105,26 @@ class TargetTracker:
         """
         detections = list(detections)
         worlds = list(world_points) if world_points is not None else [None] * len(detections)
+        # Drop expired associations before matching, even after a camera outage.
+        self._tracks = [t for t in self._tracks if 0 <= stamp - t.last_seen <= self.ttl_s]
         used = set()
-        for detection, world in zip(detections, worlds):
+        pairs = list(zip(detections, worlds))
+        if len(pairs) > 1 and self._tracks:
+            # Claim the closest continuation before a neighboring newcomer can
+            # inherit that person's ID and cached semantic decision.
+            pairs.sort(key=self._person_priority)
+        for detection, world in pairs:
+            if self._static(detection) and (world is None or not np.isfinite(world).all()):
+                # No image-only association with a previously verified static model.
+                continue
             match = self._match(detection, world, used)
             if match is None:
                 track = Track(track_id=self._next_id,
                               world=(None if world is None
                                      else np.array(world, dtype=float)),
                               last_seen=stamp,
-                              first_seen=stamp, hits=1, label=detection.label,
+                              first_seen=stamp, hits=1, localized=world is not None,
+                              label=detection.label,
                               score=float(detection.score),
                               bbox=tuple(float(v) for v in
                                          (detection.x1, detection.y1,
@@ -123,6 +137,7 @@ class TargetTracker:
 
             used.add(match.track_id)
             match.hits += 1
+            match.localized = world is not None
             match.last_seen = stamp
             match.score = max(match.score * 0.8, float(detection.score))
             match.label = detection.label
@@ -138,8 +153,23 @@ class TargetTracker:
             if len(match.history) > self.max_history:
                 match.history = match.history[-self.max_history:]
 
-        self._tracks = [t for t in self._tracks if stamp - t.last_seen <= self.ttl_s]
         return self.tracks
+
+    def _static(self, detection):
+        return self.static_mannequin and detection.label.strip().lower() == 'mannequin'
+
+    def _distance(self, detection, world, track):
+        delta = track.world - world
+        return float(np.linalg.norm(delta[:2] if self._static(detection) else delta))
+
+    def _person_priority(self, pair):
+        detection, world = pair
+        label = detection.label.strip().lower()
+        if label not in ('person', 'mannequin') or world is None:
+            return float('inf')
+        return min((self._distance(detection, world, t) for t in self._tracks
+                    if t.world is not None and t.label.strip().lower() == label),
+                   default=float('inf'))
 
     def _match(self, detection, world, used):
         best = None
@@ -153,10 +183,13 @@ class TargetTracker:
                     != str(detection.label).strip().lower()):
                 continue
             if track.world is not None and world is not None:
-                distance = float(np.linalg.norm(np.asarray(world, dtype=float) - track.world))
-                if distance > self.gate_m:
+                # A partial box moves the model's estimated height. Match in
+                # the ground plane, leaving separation for the 0.9 m pair.
+                distance = self._distance(detection, world, track)
+                gate = min(self.gate_m, .6) if self._static(detection) else self.gate_m
+                if distance > gate:
                     continue
-                metric = distance / self.gate_m
+                metric = distance / gate
             else:
                 iou = bbox_iou(track.bbox,
                                (detection.x1, detection.y1, detection.x2, detection.y2))
@@ -166,3 +199,20 @@ class TargetTracker:
             if best_metric is None or metric < best_metric:
                 best, best_metric = track, metric
         return best
+
+
+def verified_people(tracks, checks, stamp, confirm_hits, min_confidence):
+    """Only current, localized tracks with positive semantic evidence."""
+    people = []
+    for track in tracks:
+        check = checks.get(track.track_id, {})
+        if (track.label.strip().lower() not in ('person', 'mannequin')
+                or not track.localized or track.world is None
+                or not np.isfinite(track.world).all() or track.last_seen != stamp
+                or track.hits < confirm_hits or check.get('match') is not True
+                or not min_confidence <= check.get('confidence', 0.0) <= 1
+                or check.get('verified') is not True):
+            continue
+        people.append(dict(track.to_dict(confirm_hits),
+                           verify_confidence=check['confidence']))
+    return people

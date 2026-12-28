@@ -1,0 +1,40 @@
+{
+  "SAR_Blind_C1": {
+    "target": [
+      -1.2,
+      10.45
+    ],
+    "wall": [
+      -0.97,
+      8.48
+    ],
+    "yaw": -30
+  },
+  "SAR_Blind_C2": {
+    "target": null,
+    "wall": [
+      -0.97,
+      8.48
+    ],
+    "yaw": null
+  },
+  "SAR_Blind_D1": {
+    "target": [
+      0.85,
+      9.6
+    ],
+    "wall": [
+      0.65,
+      7.45
+    ],
+    "yaw": 65
+  },
+  "SAR_Blind_D2": {
+    "target": null,
+    "wall": [
+      0.65,
+      7.45
+    ],
+    "yaw": null
+  }
+}

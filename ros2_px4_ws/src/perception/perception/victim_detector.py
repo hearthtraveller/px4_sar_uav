@@ -29,11 +29,12 @@ from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import String
 
 from .depth_mask import color_mask_depth
-from .detectors import filter_detection_gates, make_detector
+from .detectors import (bbox_area_ratio, bottom_person_candidate,
+                        filter_detection_gates, make_detector)
 from .geometry import (CameraIntrinsics, depth_bbox_mode, depth_patch_median,
                        pixel_to_body_flu, pixel_to_world_enu, scale_pixel)
 from .qwen_verify import crop_bgr_to_jpeg, crop_bounds, verify_crop
-from .tracking import TargetTracker, label_matches, world_up_ok
+from .tracking import TargetTracker, label_matches, verified_people, world_up_ok
 
 
 def _msg_stamp(msg) -> float:
@@ -94,6 +95,7 @@ class VictimDetector(Node):
         self.declare_parameter('best_meta_topic', '/perception/best_meta')
         self.declare_parameter('tracks_topic', '~/tracks')
         self.declare_parameter('track_gate_m', 2.0)
+        self.declare_parameter('static_mannequin', False)
         self.declare_parameter('track_confirm_hits', 3)
         self.declare_parameter('track_ttl_s', 4.0)
         self.declare_parameter('h_min_area', 120.0)   # 像素→世界点所需的最小 bbox 面积
@@ -110,6 +112,7 @@ class VictimDetector(Node):
         self.declare_parameter('min_bbox_aspect', 0.15)
         self.declare_parameter('max_bbox_aspect', 2.5)
         self.declare_parameter('reject_clipped_bbox', True)
+        self.declare_parameter('allow_bottom_people', False)
         self.declare_parameter('bbox_edge_margin_px', 5.0)
         self.declare_parameter('clip_min_area_ratio', 0.05)
         # --- bbox 内鲁棒深度 ---
@@ -121,8 +124,10 @@ class VictimDetector(Node):
         self.declare_parameter('depth_mode_min_points', 8)
         self.declare_parameter('depth_pair_tolerance_s', 0.05)
         self.declare_parameter('max_pending_image_age_s', 5.0)
+        self.declare_parameter('max_input_age_s', 0.0)
         # --- Qwen 语义复核（只在新 track 确认时调用一次） ---
         self.declare_parameter('verify_backend', 'none')  # none | qwen
+        self.declare_parameter('compact_people_verify', False)
         self.declare_parameter('qwen_url', 'http://127.0.0.1:18081/v1/chat/completions')
         self.declare_parameter('qwen_verify_timeout_s', 3.0)
         self.declare_parameter('qwen_verify_min_confidence', 0.5)
@@ -156,6 +161,7 @@ class VictimDetector(Node):
         self._detectors = []
         self._confirm_hits = max(int(self.get_parameter('track_confirm_hits').value), 1)
         self._tracker = TargetTracker(
+            static_mannequin=bool(self.get_parameter('static_mannequin').value),
             gate_m=float(self.get_parameter('track_gate_m').value),
             confirm_hits=self._confirm_hits,
             ttl_s=float(self.get_parameter('track_ttl_s').value))
@@ -185,6 +191,16 @@ class VictimDetector(Node):
             int(self.get_parameter('depth_mode_min_points').value), 1)
         self._verify_backend = str(
             self.get_parameter('verify_backend').value).strip().lower()
+        self._allow_bottom_people = bool(self.get_parameter('allow_bottom_people').value)
+        self._compact_people = bool(self.get_parameter('compact_people_verify').value)
+        if ((self._compact_people or self._tracker.static_mannequin)
+                and (self._verify_backend != 'qwen' or self._confirm_hits < 3)):
+            raise ValueError('精简人员复核和静态假人关联需要 Qwen 和至少三帧命中')
+        if self._allow_bottom_people and not (
+                self.get_parameter('detector').value == 'dino'
+                and self._verify_backend == 'qwen' and self._confirm_hits >= 3
+                and self._reject_clipped and self._use_bbox_depth_mode):
+            raise ValueError('下缘人体候选需要 DINO、贴边过滤、深度主峰、至少 3 帧及 Qwen')
         self._qwen_url = str(self.get_parameter('qwen_url').value)
         self._qwen_timeout = float(
             self.get_parameter('qwen_verify_timeout_s').value)
@@ -212,6 +228,10 @@ class VictimDetector(Node):
             self.get_parameter('depth_pair_tolerance_s').value)
         self._max_pending_age_s = float(
             self.get_parameter('max_pending_image_age_s').value)
+        self._max_input_age_s = float(self.get_parameter('max_input_age_s').value)
+        if not math.isfinite(self._max_input_age_s) or self._max_input_age_s < 0:
+            raise ValueError('max_input_age_s must be finite and nonnegative')
+        self._expired_inputs = 0
         self._pose_wait_s = float(self.get_parameter('pose_wait_s').value)
         self._last_image_at = 0.0
         self._last_image_monotonic = None
@@ -228,6 +248,7 @@ class VictimDetector(Node):
 
         self._detections_pub = self.create_publisher(
             String, str(self.get_parameter('detections_topic').value), 10)
+        self._people_pub = self.create_publisher(String, '/perception/people', 10)
         self._tracks_pub = self.create_publisher(
             String, str(self.get_parameter('tracks_topic').value), 10)
         self._best_pub = self.create_publisher(
@@ -333,12 +354,15 @@ class VictimDetector(Node):
     def _on_camera_pose(self, msg: PoseStamped) -> None:
         try:
             q = msg.pose.orientation
-            heading_enu = 2.0 * math.atan2(float(q.z), float(q.w))
+            # ROS camera FLU axes: positive pitch rotates the optical axis down.
+            heading_enu = math.atan2(2 * (q.w * q.z + q.x * q.y),
+                                     1 - 2 * (q.y * q.y + q.z * q.z))
+            pitch_up = math.asin(max(-1.0, min(1.0, 2 * (q.x * q.z - q.w * q.y))))
             position = (float(msg.pose.position.x),
                         float(msg.pose.position.y),
                         float(msg.pose.position.z))
             stamp = _msg_stamp(msg)
-            self._pose_frames.append((stamp, position, heading_enu))
+            self._pose_frames.append((stamp, position, heading_enu, pitch_up))
             if len(self._pose_frames) > 20:
                 self._pose_frames.pop(0)
         except Exception as exc:  # noqa: BLE001
@@ -365,9 +389,21 @@ class VictimDetector(Node):
         相机节点发布的 ~/pose 与图像同 stamp；这里优先用它。
         没有 pose 话题时，等待 0.5 s 后回退到 PX4 状态。
         """
-        now = time.monotonic()
         while self._pending_images:
+            now = time.monotonic()
             stamp, msg, image, queued_at = self._pending_images[0]
+            # A blocking semantic check may leave older samples in DDS. Use the
+            # source stamp, not the instant the subscriber finally received it.
+            if self._max_input_age_s > 0:
+                clock_s = self.get_clock().now().nanoseconds / 1e9
+                if not stamp <= clock_s <= stamp + self._max_input_age_s:
+                    self._pending_images.popleft()
+                    self._expired_inputs += 1
+                    for frames in (self._depth_frames, self._pose_frames):
+                        index = self._closest_index(frames, stamp, self._pair_tolerance_s)
+                        if index is not None:
+                            frames.pop(index)
+                    continue
             depth_index = self._closest_index(
                 self._depth_frames, stamp, self._pair_tolerance_s)
             if depth_index is None:
@@ -380,7 +416,7 @@ class VictimDetector(Node):
             pose_index = self._closest_index(
                 self._pose_frames, stamp, self._pair_tolerance_s)
             if pose_index is not None:
-                _, position_enu, heading_enu = self._pose_frames.pop(pose_index)
+                _, position_enu, heading_enu, pitch_up = self._pose_frames.pop(pose_index)
                 pose_source = 'camera'
                 pose_age = 0.0
             else:
@@ -397,17 +433,18 @@ class VictimDetector(Node):
                     return
                 position_enu = np.array(ned_to_enu(*state.position_ned))
                 heading_enu = ned_yaw_to_enu_yaw(state.heading)
+                pitch_up = 0.0
                 pose_source = 'px4_fallback'
                 pose_age = self._monitor.position_age_s()
             self._pending_images.popleft()
             _, depth, depth_size = self._depth_frames.pop(depth_index)
             self._process_image(msg, image, depth, depth_size,
                                 position_enu, heading_enu,
-                                pose_source, pose_age)
+                                pose_source, pose_age, pitch_up)
 
     def _process_image(self, msg: Image, image, depth_img, depth_size,
                        position_enu, heading_enu, pose_source,
-                       pose_age) -> None:
+                       pose_age, pitch_up=0.0) -> None:
         now = time.monotonic()
         if now - self._last_image_at < self._max_rate_s:
             return
@@ -421,6 +458,7 @@ class VictimDetector(Node):
         self._last_image_monotonic = now
         raw = []
         latencies = []
+        inference_ok = True
         for detector in self._detectors:
             try:
                 raw.extend(detector.detect(image))
@@ -428,6 +466,7 @@ class VictimDetector(Node):
                 if latency is not None:
                     latencies.append(float(latency))
             except Exception as exc:  # noqa: BLE001 - 单个 prompt 失败不影响其他
+                inference_ok = False
                 self.get_logger().warn(
                     f'检测失败（{detector.__class__.__name__}）：'
                     f'{type(exc).__name__}: {exc}',
@@ -442,7 +481,8 @@ class VictimDetector(Node):
             max_aspect=self._max_aspect,
             reject_clipped=self._reject_clipped,
             edge_margin_px=self._edge_margin,
-            clip_min_area_ratio=self._clip_min_area_ratio)
+            clip_min_area_ratio=self._clip_min_area_ratio,
+            allow_bottom_people=self._allow_bottom_people)
         self._last_rejects = []
         for det, reason in rejected:
             self._last_rejects.append({
@@ -468,6 +508,11 @@ class VictimDetector(Node):
             if det.score < self._min_score:
                 continue
             item = det.to_dict()
+            bottom = (self._allow_bottom_people
+                      and bbox_area_ratio(det, msg.width, msg.height) < self._clip_min_area_ratio
+                      and bottom_person_candidate(det, msg.width, msg.height, self._edge_margin))
+            if bottom:
+                item['bottom_candidate'] = True
             item['depth_m'] = None
             item['depth_source'] = None
             item['range_m'] = None
@@ -478,7 +523,7 @@ class VictimDetector(Node):
                     and det.area >= self._h_min_area):
                 depth = None
                 depth_source = None
-                if self._use_color_mask:
+                if self._use_color_mask and det.label.lower() not in ('person', 'mannequin'):
                     masked = color_mask_depth(
                         image, depth_img,
                         (det.x1, det.y1, det.x2, det.y2), depth_size,
@@ -513,8 +558,15 @@ class VictimDetector(Node):
                     item['range_m'] = round(float(np.linalg.norm(flu)), 3)
                     if position_enu is not None and heading_enu is not None and pose_fresh:
                         world_point = pixel_to_world_enu(
-                            u, v, depth, self._intrinsics, heading_enu, position_enu)
+                            u, v, depth, self._intrinsics, heading_enu, position_enu, pitch_rad=pitch_up)
                         item['world_enu'] = [round(float(c), 2) for c in world_point]
+            if bottom and (pose_source != 'camera' or item['depth_source'] != 'bbox_mode'
+                           or world_point is None or not np.isfinite(world_point).all()):
+                reason = 'bottom_missing_rgbd_pose'
+                self._last_rejects.append(dict(bbox=item['bbox'], score=item['score'],
+                                               reason=reason))
+                self._reject_counts[reason] = self._reject_counts.get(reason, 0) + 1
+                continue
             if not world_up_ok(world_point, self._max_world_up):
                 reason = (f'world_up {float(world_point[2]):.2f} '
                           f'> {self._max_world_up:.2f}')
@@ -576,15 +628,31 @@ class VictimDetector(Node):
                 if detection is not None:
                     self._verify_track(image, track, detection,
                                        depth_img, depth_size,
-                                       position_enu, heading_enu, pose_fresh)
+                                       position_enu, heading_enu, pose_fresh, pitch_up)
         confirmed_all = [t for t in fresh_confirmed
                          if t.track_id not in self._rejected_tracks]
+        people = verified_people(confirmed_all, self._verified_tracks, stamp,
+                                 self._confirm_hits, self._qwen_min_confidence)
+        self._people_pub.publish(String(data=json.dumps({
+            'seq': self._sequence, 'stamp': stamp, 'frame_id': 'map',
+            'people': people, 'pose_source': pose_source,
+            'static_mannequin': self._tracker.static_mannequin,
+            'labels': self._target_prompts,
+            'inference_ok': inference_ok and self._verify_backend == 'qwen',
+        })))
         confirmed = confirmed_all
+        if self._allow_bottom_people or self._compact_people or self._tracker.static_mannequin:
+            # A track can switch between clipped and complete boxes. Apply the
+            # same positive semantic check to both /people and /best throughout.
+            verified_ids = {p['track_id'] for p in people}
+            confirmed = [t for t in confirmed
+                         if t.label.strip().lower() not in ('person', 'mannequin')
+                         or t.track_id in verified_ids]
         label_filtered = 0
         if self._best_label:
-            confirmed = [t for t in confirmed_all
-                         if label_matches(t.label, self._best_label)]
-            label_filtered = len(confirmed_all) - len(confirmed)
+            before = len(confirmed)
+            confirmed = [t for t in confirmed if label_matches(t.label, self._best_label)]
+            label_filtered = before - len(confirmed)
         if confirmed:
             best_track = max(confirmed, key=lambda t: (t.score, t.hits))
             self._publish_track(best_track, msg.header.stamp)
@@ -619,7 +687,7 @@ class VictimDetector(Node):
         return None
 
     def _verify_track(self, image, track, detection, depth_img, depth_size,
-                      position_enu, heading_enu, pose_fresh) -> None:
+                      position_enu, heading_enu, pose_fresh, pitch_up) -> None:
         """对刚确认的 track 做一次 Qwen 语义复核（只调用一次/track）。"""
         if track.track_id in self._verified_tracks:
             return
@@ -642,6 +710,8 @@ class VictimDetector(Node):
                 'target_prompt').value)
             result = verify_crop(
                 self._qwen_url, jpeg, verify_target,
+                compact_people=(self._compact_people
+                                and verify_target.strip().lower() in ('person', 'mannequin')),
                 timeout_s=self._qwen_timeout)
         except Exception as exc:  # noqa: BLE001 - 复核服务异常 fail-open
             self._verify_counts['error'] += 1
@@ -654,6 +724,7 @@ class VictimDetector(Node):
                 f'Qwen 复核失败，fail-open：{type(exc).__name__}: {exc}',
                 throttle_duration_sec=5.0)
             return
+        result['verified'] = True
         result['track_id'] = int(track.track_id)
         # 如果 Qwen 给了目标 bbox，用它重新取深度/世界点。
         # 动机：2026-12-05 orange 实测 DINO 大框中心深度打到 28 m 背景，
@@ -700,7 +771,7 @@ class VictimDetector(Node):
                             u, v = (bx1 + bx2) / 2.0, (by1 + by2) / 2.0
                             world = pixel_to_world_enu(
                                 u, v, depth, self._intrinsics,
-                                heading_enu, position_enu)
+                                heading_enu, position_enu, pitch_rad=pitch_up)
                             self._verified_world[track.track_id] = [
                                 float(c) for c in world]
                             result['depth_m'] = round(float(depth), 3)
@@ -735,7 +806,10 @@ class VictimDetector(Node):
         if world is None:
             return
         stamp = float(stamp_msg.sec) + float(stamp_msg.nanosec) * 1e-9
-        age_s = max(0.0, stamp - float(track.last_seen))
+        stamp_ns = int(stamp_msg.sec) * 1_000_000_000 + int(stamp_msg.nanosec)
+        age_s = (self.get_clock().now().nanoseconds - stamp_ns) / 1e9
+        if stamp_ns <= 0 or age_s < 0:
+            return
         self._last_detection_stamp = stamp
         self._last_best_monotonic = time.monotonic()
         pose = PoseStamped()
@@ -744,6 +818,7 @@ class VictimDetector(Node):
         self._best_meta_pub.publish(String(data=json.dumps({
             'seq': self._sequence,
             'stamp': round(stamp, 3),
+            'stamp_ns': stamp_ns,
             'age_s': round(age_s, 3),
             'width': self._frame_size[0],
             'height': self._frame_size[1],
@@ -795,6 +870,11 @@ class VictimDetector(Node):
             'dino_latency_ms': (None if self._dino_latency_ms is None
                                 else round(float(self._dino_latency_ms), 1)),
             'verify_backend': self._verify_backend,
+            'allow_bottom_people': self._allow_bottom_people,
+            'compact_people_verify': self._compact_people,
+            'max_input_age_s': self._max_input_age_s,
+            'expired_inputs': self._expired_inputs,
+            'static_mannequin': self._tracker.static_mannequin,
             'verify_counts': dict(self._verify_counts),
             'last_verify': self._last_verify,
         }

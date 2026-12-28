@@ -1,0 +1,13 @@
+[
+  {
+    "directory": "A1",
+    "level": "SAR_Blind_A1",
+    "target": true,
+    "reference": [
+      -1.35,
+      10.35
+    ],
+    "visible_frame": "1798456213.174564678.jpg",
+    "east_limit": -2.15
+  }
+]

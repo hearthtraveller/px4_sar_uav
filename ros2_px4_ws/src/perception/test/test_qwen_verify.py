@@ -75,3 +75,35 @@ def test_crop_bounds_clips_and_expands():
     bounds = crop_bounds((100, 200), (50, 40, 150, 80), margin_ratio=0.2)
     assert bounds == (30, 32, 170, 88)
     assert crop_bounds((100, 200), (-20, -20, 50, 50)) == (0, 0, 64, 64)
+
+
+@pytest.mark.parametrize('content', [
+    '{}', '[]', 'no', '{"match":"yes","confidence":0.9}',
+    '{"match":true,"match":false,"confidence":1}',
+    '{"match":true,"confidence":NaN}', '{"match":true,"confidence":false}',
+    '{"match":true,"confidence":1.01}', '{"match":true,"confidence":-0.1}',
+])
+def test_short_person_decision_rejects_uncertain_payload(content):
+    from perception.qwen_verify import parse_people_verification
+    with pytest.raises(ValueError):
+        parse_people_verification(content)
+
+
+@pytest.mark.parametrize('match', [True, False])
+def test_compact_person_request(monkeypatch, match):
+    import json
+    from perception import qwen_verify
+
+    def receive(req, timeout):
+        payload = json.loads(req.data)
+        assert payload['max_tokens'] == 32
+        assert 'mannequin' in payload['messages'][0]['content'][0]['text']
+        answer = json.dumps(dict(match=match, confidence=.91))
+        return io.BytesIO(json.dumps(dict(choices=[dict(message=dict(content=answer))])).encode())
+
+    monkeypatch.setattr(qwen_verify.urllib.request, 'urlopen', receive)
+    reply = qwen_verify.verify_crop('http://localhost/test', b'test', 'mannequin',
+                                    compact_people=True)
+    assert reply['match'] is match and reply['confidence'] == .91 and reply['bbox'] is None
+    with pytest.raises(ValueError):
+        qwen_verify.verify_crop('http://localhost/test', b'test', 'cone', compact_people=True)

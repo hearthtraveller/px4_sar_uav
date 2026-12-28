@@ -1,0 +1,6 @@
+[
+  {"directory":"A1","level":"SAR_Blind_A1","target":true,"reference":[-1.35,10.35],"visible_frame":"1798292632.006342354.jpg","east_limit":-2.15},
+  {"directory":"B1","level":"SAR_Blind_B1","target":false},
+  {"directory":"A2","level":"SAR_Blind_A2","target":false},
+  {"directory":"B2","level":"SAR_Blind_B2","target":true,"reference":[2.45,8.85],"visible_frame":"1798293075.970880806.jpg","east_limit":1.65}
+]

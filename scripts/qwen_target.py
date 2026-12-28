@@ -20,7 +20,7 @@ import numpy as np
 from PIL import Image
 
 from perception.geometry import (CameraIntrinsics, depth_patch_median,
-                                 pixel_to_world_enu)
+                                 pixel_to_world_enu, scale_pixel)
 from px4_interface.frames import ned_to_enu, ned_yaw_to_enu_yaw
 
 EN_PROMPT = ('Locate the orange ball in the image. Return ONLY a JSON object '
@@ -171,7 +171,7 @@ def main():
             f'Qwen 指向与橙色代理目标 bbox 偏差 {proxy_error:.3f} > 0.15；拒绝生成目标')
     # 深度分辨率可能与彩色不同（本机 640×480 vs 1280×720）
     depth_m = depth_patch_median(
-        depth, u * depth_width / width, v * depth_height / height, radius=2)
+        depth, *scale_pixel(u, v, (width, height), (depth_width, depth_height)), radius=2)
     if depth_m is None or not math.isfinite(depth_m) or depth_m <= 0.0:
         raise SystemExit(f'目标像素 ({u:.0f},{v:.0f}) 无有效深度；拒绝猜坐标')
     intrinsics = CameraIntrinsics.from_hfov(width, height, args.hfov_deg)

@@ -47,6 +47,7 @@ from .executor_core import (altitude_hold_vz, apply_clearance_gate,
 from .findings import FindingsBook, priority_for_kind
 from .findings_store import persist_findings
 from .health import check_prearm
+from .people import CenterLook, PeopleSurvey, record_age_limit
 from .search_acquire import acquire_goal
 from .search_pattern import estimate_duration_s, search_metrics
 from .task_spec import TaskError, TaskSpec
@@ -330,6 +331,8 @@ class TaskExecutor(Node):
         self._clock_started = time.monotonic()
         self._phase = PHASE_IDLE
         self._phase_started = time.monotonic()
+        self._survey = None
+        self._people_task = False
         self._spec = None
         self._task_started = None
         self._step_index = 0
@@ -454,6 +457,7 @@ class TaskExecutor(Node):
         self.create_subscription(
             String, str(self.get_parameter('map_status_topic').value),
             self._on_map_status, 10)
+        self.create_subscription(String, '/perception/people', self._on_people, 10)
         self.create_subscription(
             PoseStamped, str(self.get_parameter('best_topic').value),
             self._on_best, 10)
@@ -564,9 +568,10 @@ class TaskExecutor(Node):
 
     def _on_best_meta(self, msg: String) -> None:
         try:
-            self._best_meta = json.loads(msg.data)
+            meta = json.loads(msg.data)
+            self._best_meta = meta if isinstance(meta, dict) else {}
         except json.JSONDecodeError:
-            pass
+            self._best_meta = {}
 
     def _on_dynamic_target(self, msg: PoseStamped) -> None:
         self._dynamic_target = (float(msg.pose.position.x),
@@ -681,6 +686,9 @@ class TaskExecutor(Node):
             self._report('task_rejected', reason=str(exc))
             return
         self._spec = spec
+        self._survey = None
+        self._people_task = any(s.type == 'search' and s.params.get('record_people')
+                                for s in spec.steps)
         stem = os.path.splitext(os.path.basename(self._report_path))[0]
         if stem.startswith('report_'):
             stem = stem[len('report_'):]
@@ -759,7 +767,8 @@ class TaskExecutor(Node):
         self._detour_cooldown_until = 0.0
         self._findings = FindingsBook(
             self._findings_radius, merge_window_s=self._findings_window,
-            radius_by_label=self._findings_radius_by_label,
+            radius_by_label=({'person': 1.0, 'mannequin': 1.0, **self._findings_radius_by_label}
+                             if self._people_task else self._findings_radius_by_label),
             task_id=self._task_id, epoch_id=self._epoch_id,
             merge_revisits=self._findings_merge_revisits)
         self._land_command_sent = False
@@ -825,29 +834,53 @@ class TaskExecutor(Node):
                 self._last_valid_right = self._clearance_right
                 self._last_valid_right_at = now
 
+    def _on_people(self, msg: String) -> None:
+        if self._phase != PHASE_RUN or self._survey is None:
+            return
+        try:
+            frame = json.loads(msg.data)
+        except json.JSONDecodeError:
+            return
+        if not isinstance(frame, dict):
+            return
+        now = self.get_clock().now().nanoseconds * 1e-9
+        limit = record_age_limit(self._current_step().params, self._max_target_age)
+        for item, distance, finding in self._survey.consume(
+                frame, now, limit, self._now_t()):
+            self._report('target_confirmed', step_type='search', world_enu=item['world_enu'],
+                         track_id=item['track_id'], frame_seq=frame['seq'],
+                         tracked_before_search=(None if item.get('first_seen') is None else
+                                                item['first_seen'] < self._survey.started),
+                         detection_age_s=round(now - frame['stamp'], 3),
+                         record_max_age_s=limit,
+                         target_demo_kind=('proxy' if item['label'] == 'mannequin'
+                                           else self._target_demo_kind),
+                         outside_m=round(distance, 3), label=item['label'],
+                         finding_id=finding.finding_id if finding else None)
+            if finding:
+                self._report('finding', action='confirmed', **finding.to_dict())
+
     def _on_best(self, msg: PoseStamped) -> None:
+        if self._people_task and (self._survey or self._current_step_type() != 'search'):
+            return
         if not self._hold_on_target or self._phase != PHASE_RUN:
             return
         now = time.monotonic()
         world = [round(float(msg.pose.position.x), 2),
                  round(float(msg.pose.position.y), 2),
                  round(float(msg.pose.position.z), 2)]
-        # 检测器给出的真实 age（图像采集 → 本帧）比“收到消息的时间”更诚实。
-        # 超过 max_target_age_s 的旧目标不刷新新鲜度；静态 open-loop 仍会用
-        # 之前已经确认的 _target_world 继续接近。
-        age = self._best_meta.get('age_s')
-        if age is not None:
-            try:
-                age = float(age)
-            except (TypeError, ValueError):
-                age = None
-        if age is not None and age > self._max_target_age:
+        # Use the pose's own source clock. Metadata can arrive out of order.
+        stamp = msg.header.stamp
+        ros_ns = int(stamp.sec) * 1_000_000_000 + int(stamp.nanosec)
+        age = (self.get_clock().now().nanoseconds - ros_ns) / 1e9
+        if ros_ns <= 0 or not 0 <= age <= self._max_target_age:
             if now - self._last_stale_target_report_at >= 1.0:
                 self._last_stale_target_report_at = now
                 self._report('target_stale_ignored', age_s=round(age, 2),
                              target_world=world)
             return
-        report_at = now - (0.0 if age is None else max(0.0, age))
+        meta = self._best_meta if self._best_meta.get('stamp_ns') == ros_ns else {}
+        report_at = now - age
         # 扫描重捕获：候选必须靠近最后丢失点，拒绝远距假目标。
         if (self._search_lost_hold_until > 0.0
                 and self._reacquire_reference is not None
@@ -929,8 +962,6 @@ class TaskExecutor(Node):
         self.get_logger().info(f'确认目标：world={world} → 悬停 {self._target_hold_s:.0f} s')
         self._target_world = [float(v) for v in world]
         self._target_centered_reported = False
-        stamp = msg.header.stamp
-        ros_ns = int(stamp.sec) * 1_000_000_000 + int(stamp.nanosec)
         position = self._position_enu()
         pose = {}
         if position is not None:
@@ -944,13 +975,13 @@ class TaskExecutor(Node):
             priority=priority_for_kind(kind), source='perception',
             t=self._now_t(), step_type=self._current_step_type(),
             status='confirmed',
-            frame_seq=int(self._best_meta.get('seq', 0)),
-            frame_size=(int(self._best_meta.get('width', self._frame_size[0])),
-                        int(self._best_meta.get('height', self._frame_size[1]))),
+            frame_seq=int(meta.get('seq', 0)),
+            frame_size=(int(meta.get('width', self._frame_size[0])),
+                        int(meta.get('height', self._frame_size[1]))),
             pose_at_first_seen=pose,
             ros_stamp_ns=ros_ns, clock_source='ros',
-            entry_status=str(self._best_meta.get('entry_status', 'confirmed')),
-            detector_hits=int(self._best_meta.get('hits', 0)))
+            entry_status=str(meta.get('entry_status', 'confirmed')),
+            detector_hits=int(meta.get('hits', 0)))
         self._report('target_confirmed', world_enu=world,
                      step_type=self._current_step_type(),
                      centering=bool(self._center_on_target),
@@ -1158,6 +1189,11 @@ class TaskExecutor(Node):
         return None if step is None else step.type
 
     def _enter_step(self, index: int) -> None:
+        if self._survey:
+            self._report('people_summary', frames=self._survey.frames,
+                         rejected_frames=self._survey.rejected)
+            self._survey = None
+        self._center_look = None
         self._step_index = index
         self._step_started = time.monotonic()
         self._step_target = None
@@ -1285,6 +1321,15 @@ class TaskExecutor(Node):
                                      self._spec.max_speed_mps,
                                      altitude_m=self._spec.altitude_m)
             polygon = self._search_polygon(step)
+            if step.params.get('record_people'):
+                metrics['static_mannequin'] = step.params.get('static_mannequin', False)
+                duration = float(step.params.get('first_center_look_s', 0.0))
+                if duration > 0.0:
+                    self._center_look = CenterLook(polygon, duration)
+                self._survey = PeopleSurvey(
+                    polygon, step.params['target'].get('label', 'person'),
+                    self.get_clock().now().nanoseconds * 1e-9, self._findings,
+                    static_mannequin=step.params.get('static_mannequin', False))
             self._coverage = None
             if polygon:
                 self._coverage_pub.publish(String(data=json.dumps(
@@ -1850,6 +1895,10 @@ class TaskExecutor(Node):
 
     def _run_search(self, position, now) -> None:
         step = self._current_step()
+        if self._survey and now - self._step_started < float(
+                step.params.get('initial_observation_s', 0.0)):
+            self._publish_velocity(0.0, 0.0, self._altitude_hold_vz(position))
+            return
         if self._search_lost_hold_until > now:
             if self._target_world is not None and (
                     self._target_hold_count > self._search_hold_base):
@@ -2036,6 +2085,18 @@ class TaskExecutor(Node):
                 self._report('search_failed_return', reason='no_target')
                 return
             self._advance_step()
+            return
+        if self._search_index == 1 and self._center_look is not None:
+            look = self._center_look
+            was_aligned = look.aligned_at is not None
+            rate, finished = look.update(position, self._heading_enu, now, self._goto_align_rate)
+            if not was_aligned and look.aligned_at is not None:
+                self._report('center_look_aligned', seconds=look.duration,
+                             heading_enu_deg=round(math.degrees(self._heading_enu), 1))
+            self._publish_velocity(0.0, 0.0, self._altitude_hold_vz(position), yaw_rate=rate)
+            if finished:
+                self._report('center_look_complete', seconds=look.duration)
+                self._center_look = None
             return
         target = self._search_wps[self._search_index]
         step_index = self._step_index

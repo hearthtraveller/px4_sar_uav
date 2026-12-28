@@ -138,6 +138,8 @@ class TaskSpec:
 
     def _validate_step(self, step):
         p = step.params
+        if 'static_mannequin' in p and step.type != 'search':
+            raise TaskError('static_mannequin 仅用于搜索步骤')
         if step.type == 'takeoff':
             _check_range('takeoff.altitude_m', float(p.get('altitude_m', self.altitude_m)),
                          ALTITUDE_MIN_M, ALTITUDE_MAX_M)
@@ -205,6 +207,24 @@ class TaskSpec:
                 raise TaskError('search.target 必须是含 kind 的对象')
             if target['kind'] not in ('color', 'person', 'marker', 'any'):
                 raise TaskError(f'未知 target.kind {target["kind"]!r}')
+            if 'record_people' in p and type(p['record_people']) is not bool:
+                raise TaskError('record_people 必须是布尔值')
+            if 'static_mannequin' in p and (
+                    type(p['static_mannequin']) is not bool or not p.get('record_people')
+                    or target.get('label') != 'mannequin'):
+                raise TaskError('static_mannequin 必须是布尔值，仅限 mannequin 被动记录')
+            if 'first_center_look_s' in p:
+                if not p.get('record_people') or shape != 'rectangle':
+                    raise TaskError('first_center_look_s 仅用于矩形人员记录')
+                _check_range('first_center_look_s', p['first_center_look_s'], 0.0, 15.0)
+            if p.get('record_people'):
+                _check_range('initial_observation_s', p.get('initial_observation_s', 0),
+                             0.0, 15.0)
+                if target['kind'] != 'person' or target.get('label', 'person') not in (
+                        'person', 'mannequin'):
+                    raise TaskError('record_people 需要 person 或 mannequin 标签')
+                if p.get('acquire_target') or p.get('on_failure'):
+                    raise TaskError('人员记录模式不可同时启用单目标接近或失败返航策略')
         elif step.type == 'yaw':
             _check_range('yaw.degrees', abs(float(p.get('degrees', 90.0))),
                          1.0, YAW_DEG_MAX)

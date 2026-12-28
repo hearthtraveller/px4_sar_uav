@@ -22,7 +22,7 @@ from PIL import Image
 from rclpy.node import Node
 
 from perception.geometry import (CameraIntrinsics, depth_patch_median,
-                                 pixel_to_world_enu)
+                                 pixel_to_world_enu, scale_pixel)
 from px4_interface.frames import ned_to_enu, ned_yaw_to_enu_yaw
 from qwen_target import orange_center, qwen_bbox, qwen_grounding
 
@@ -286,7 +286,7 @@ class QwenTargetPub(Node):
                 raise ValueError(f'Qwen proxy error {proxy_error:.3f} > 0.15')
         if confidence is not None and float(confidence) < self._min_confidence:
             raise ValueError(f'Qwen confidence too low: {confidence}')
-        depth_m = depth_patch_median(depth, u * dw / width, v * dh / height, radius=2)
+        depth_m = depth_patch_median(depth, *scale_pixel(u, v, (width, height), (dw, dh)), radius=2)
         if depth_m is None or not math.isfinite(depth_m) or depth_m <= 0.0:
             raise ValueError('no valid depth')
         world = pixel_to_world_enu(

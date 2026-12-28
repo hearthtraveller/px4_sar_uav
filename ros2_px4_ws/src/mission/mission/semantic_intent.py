@@ -8,6 +8,7 @@ import json
 import math
 from dataclasses import dataclass, field
 
+from .polygon import point_in_polygon, polygon_is_simple, signed_area
 from .task_spec import Step, TaskError, TaskSpec
 
 CONTRACT_VERSION = '1.0'
@@ -30,43 +31,6 @@ class RejectedReason:
         return {'code': self.code, 'field': self.field, 'detail': self.detail}
 
 
-def _polygon_area(points):
-    area = 0.0
-    for i, (x1, y1) in enumerate(points):
-        x2, y2 = points[(i + 1) % len(points)]
-        area += x1 * y2 - x2 * y1
-    return area / 2.0
-
-
-def _segments_intersect(a, b, c, d):
-    def cross(o, p, q):
-        return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
-
-    def on_segment(p, q, r):
-        return (min(p[0], r[0]) <= q[0] <= max(p[0], r[0])
-                and min(p[1], r[1]) <= q[1] <= max(p[1], r[1])
-                and abs(cross(p, q, r)) < 1e-9)
-
-    o1, o2, o3, o4 = cross(a, b, c), cross(a, b, d), cross(c, d, a), cross(c, d, b)
-    if (o1 * o2 < 0) and (o3 * o4 < 0):
-        return True
-    return (on_segment(a, c, b) or on_segment(a, d, b)
-            or on_segment(c, a, d) or on_segment(c, b, d))
-
-
-def _polygon_is_simple(points):
-    n = len(points)
-    for i in range(n):
-        a, b = points[i], points[(i + 1) % n]
-        for j in range(i + 1, n):
-            if j == i or (j + 1) % n == i or (i + 1) % n == j:
-                continue
-            c, d = points[j], points[(j + 1) % n]
-            if _segments_intersect(a, b, c, d):
-                return False
-    return True
-
-
 def _area_spacing(area, altitude):
     line = area.get('line_spacing_m')
     overlap = area.get('overlap')
@@ -79,19 +43,6 @@ def _area_spacing(area, altitude):
         return max(1.0, min(10.0, float(area['spacing_m'])))
     # 1.1 默认 overlap=0.25；footprint=2*alt（90° FOV）
     return max(1.0, min(10.0, 1.5 * float(altitude)))
-
-
-def _point_in_polygon(east, north, polygon):
-    inside = False
-    j = len(polygon) - 1
-    for i in range(len(polygon)):
-        xi, yi = polygon[i]
-        xj, yj = polygon[j]
-        if ((yi > north) != (yj > north)) and (
-                east < (xj - xi) * (north - yi) / (yj - yi) + xi):
-            inside = not inside
-        j = i
-    return inside
 
 
 @dataclass
@@ -195,9 +146,9 @@ class SemanticIntent:
                 else:
                     try:
                         points = [(float(p[0]), float(p[1])) for p in polygon]
-                        if abs(_polygon_area(points)) <= 1e-6:
+                        if abs(signed_area(points)) <= 1e-6:
                             raise ValueError('面积为 0')
-                        if not _polygon_is_simple(points):
+                        if not polygon_is_simple(points):
                             raise ValueError('多边形自交')
                     except (TypeError, ValueError, IndexError) as exc:
                         reasons.append(RejectedReason(
@@ -219,7 +170,7 @@ class SemanticIntent:
                             'map_boundary 必须是 [[e,n], ...]'))
                         boundary_points = []
                     for index, point in enumerate(points):
-                        if boundary_points and not _point_in_polygon(
+                        if boundary_points and not point_in_polygon(
                                 point[0], point[1], boundary_points):
                             reasons.append(RejectedReason(
                                 'ERROR_TARGET_OUTSIDE_MAP',
@@ -238,7 +189,7 @@ class SemanticIntent:
                         except (TypeError, ValueError, IndexError):
                             continue
                         for index, point in enumerate(points):
-                            if _point_in_polygon(point[0], point[1], keepout_points):
+                            if point_in_polygon(point[0], point[1], keepout_points):
                                 reasons.append(RejectedReason(
                                     'ERROR_TARGET_IN_KEEPOUT',
                                     'constraints.area.polygon',
@@ -274,7 +225,7 @@ class SemanticIntent:
         world = target.get('world_enu')
         if world and isinstance(world, (list, tuple)) and len(world) >= 2:
             for polygon in keepout:
-                if _point_in_polygon(float(world[0]), float(world[1]), polygon):
+                if point_in_polygon(float(world[0]), float(world[1]), polygon):
                     reasons.append(RejectedReason(
                         'TARGET_IN_KEEPOUT', 'target.world_enu',
                         '目标落在 keepout 内'))

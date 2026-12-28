@@ -82,6 +82,17 @@ def bbox_clipped(det: Detection, width: int, height: int,
             or det.y2 >= float(height) - margin)
 
 
+def bottom_person_candidate(det, width, height, margin_px=5.0):
+    """Only an upright, well resolved person with the bottom edge cut off."""
+    margin = max(0.0, float(margin_px))
+    return (det.label.strip().lower() in ('person', 'mannequin')
+            and 0.8 <= det.score <= 1.0
+            and det.x1 > margin and det.x2 < width - margin
+            and det.y1 > margin and height - margin <= det.y2 <= height
+            and det.width >= 24 and det.height >= 0.15 * height
+            and 0.2 <= bbox_aspect_ratio(det) <= 0.75)
+
+
 def filter_detection_gates(detections, width: int, height: int, *,
                            max_area_ratio: float = 0.5,
                            min_area_ratio: float = 0.0,
@@ -89,7 +100,8 @@ def filter_detection_gates(detections, width: int, height: int, *,
                            max_aspect: float = 2.5,
                            reject_clipped: bool = True,
                            edge_margin_px: float = 5.0,
-                           clip_min_area_ratio: float = 0.05):
+                           clip_min_area_ratio: float = 0.05,
+                           allow_bottom_people: bool = False):
     """按几何合理性过滤检测框，返回 ``(accepted, [(det, reason), ...])``。
 
     这是**纯函数**，不依赖 ROS/深度/位姿；所有 reason 都会进入
@@ -102,7 +114,9 @@ def filter_detection_gates(detections, width: int, height: int, *,
         ratio = bbox_area_ratio(det, width, height)
         if (reject_clipped and det.area > 0.0
                 and ratio < float(clip_min_area_ratio)
-                and bbox_clipped(det, width, height, edge_margin_px)):
+                and bbox_clipped(det, width, height, edge_margin_px)
+                and not (allow_bottom_people and bottom_person_candidate(
+                    det, width, height, edge_margin_px))):
             # 只有“小且贴边”的框才拒绝；近距目标可能占画面 10–40% 并贴边，
             # 贴边本身不再作为拒绝理由。墙/背景仍由面积比/长宽比/Qwen 拦截。
             reason = 'clipped_bbox'

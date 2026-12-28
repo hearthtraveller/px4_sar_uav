@@ -21,7 +21,7 @@ from PIL import Image
 from mission.visual_target import (apply_standoff, bbox_touches_edge,
                                       effective_standoff)
 from perception.geometry import (CameraIntrinsics, depth_patch_median,
-                                 pixel_to_world_enu)
+                                 pixel_to_world_enu, scale_pixel)
 from px4_interface.frames import ned_to_enu, ned_yaw_to_enu_yaw
 from qwen_target import qwen_bbox, qwen_grounding
 
@@ -134,7 +134,7 @@ def main():
     v = (bbox[1] + bbox[3]) / 2.0
     dw, dh = int(depth_response.width), int(depth_response.height)
     depth = np.asarray(depth_response.image_data_float, dtype=float).reshape(dh, dw)
-    depth_m = depth_patch_median(depth, u * dw / width, v * dh / height, radius=3)
+    depth_m = depth_patch_median(depth, *scale_pixel(u, v, (width, height), (dw, dh)), radius=3)
     if depth_m is None or not math.isfinite(depth_m) or depth_m <= 0.0:
         raise SystemExit('no valid depth at target')
     world = pixel_to_world_enu(

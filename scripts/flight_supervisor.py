@@ -21,6 +21,7 @@ import time
 
 import rclpy
 from px4_msgs.msg import VehicleStatus
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import (
     DurabilityPolicy,
@@ -36,8 +37,6 @@ QOS = QoSProfile(
     history=HistoryPolicy.KEEP_LAST,
     depth=10,
 )
-
-sys.stdout.reconfigure(line_buffering=True)
 
 
 def parse_phase_budgets(text: str) -> dict:
@@ -144,28 +143,27 @@ class FlightSupervisor(Node):
         age = now - max(baseline, self.armed_since - self.arm_grace_s)
         if age <= self.timeout_s:
             return
-        if now - self.last_land_sent < self.repeat_s:
-            return
-        self.last_land_sent = now
+        # 仅在 _send_land 内限频。提前更新时间会把本次请求也拦截掉。
         self._send_land(f'心跳已停 {age:.1f} s（> {self.timeout_s:.0f} s）且飞机已解锁')
 
     def _send_land(self, reason: str) -> None:
         now = time.monotonic()
         if now - self.last_land_sent < self.repeat_s:
             return
-        self.last_land_sent = now
         msg = String()
         msg.data = 'land_fast'
         self.command_pub.publish(msg)
+        self.last_land_sent = now
         self.get_logger().error(f'监督层下发 land_fast：{reason}')
 
 
 def main() -> int:
+    sys.stdout.reconfigure(line_buffering=True)
     rclpy.init()
     node = FlightSupervisor()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()

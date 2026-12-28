@@ -12,6 +12,13 @@ import math
 import os
 import time
 
+if __package__:
+    from .search_evaluation import evaluate_searches
+else:  # 保留直接运行 python3 report.py 的入口。
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from mission.search_evaluation import evaluate_searches
+
 
 def _load_events(path):
     events = []
@@ -46,9 +53,60 @@ def _fmt(value, digits=2):
 
 
 def _world(value):
-    if not value:
+    if not isinstance(value, (list, tuple)) or not value:
+        return '—'
+    if not all(isinstance(v, (float, int)) and math.isfinite(v) for v in value):
         return '—'
     return '(' + ', '.join(f'{float(v):.2f}' for v in value) + ')'
+
+
+def _search_target_section(events):
+    regions = evaluate_searches(events)
+    if not regions:
+        return []
+    lines = ['', '## 搜索阶段的目标位置', '',
+             '按确认时的目标水平坐标判定，边界计入区内。'
+             '区内首次确认按任务内首次出现的发现物 ID 统计，排除复访与已丢弃记录。带轨迹编号的观测仅在确认轨迹起始于搜索阶段时计入首次确认。'
+             '没有独立标注时无法计算目标检出率。', '',
+             '| 步骤 | 区内确认次数 | 区外确认次数 | 位置不明 | 已丢弃 | 区内首次确认数 |',
+             '|---|---|---|---|---|---|']
+    for region in regions:
+        valid = region['polygon'] and region['step'] is not None
+        inside, outside, new = (region[key] if valid else '—'
+                                for key in ('inside', 'outside', 'new_inside'))
+        lines.append(f"| {region['step']} | {inside} | {outside} | {region['unknown']} | "
+                     f"{region['discarded']} | {new} |")
+    lines.append('')
+    for region in regions:
+        if not region['polygon'] or region['step'] is None:
+            lines.append('- 缺少有效的搜索边界或步骤编号，无法判定。')
+            continue
+        for item in region['confirmations']:
+            distance = item['outside_m']
+            location = {'unknown': '位置不明', 'inside': '区内'}.get(item['location'])
+            if location is None:
+                location = f'区外，距边界 {distance:.2f} m'
+            first = item['first_confirmation']
+            status = '缺少 ID' if first is None else ('首次确认' if first else '再次确认')
+            if first is None and item['finding_id'] is not None:
+                status = '搜索前的跟踪状态未知'
+            if item['tracked_before_search']:
+                status = '搜索前已跟踪'
+            identifier = f"#{item['finding_id'] or '—'}"
+            if item['track_id'] is not None and item['finding_id'] is None:
+                identifier = f"轨迹 {item['track_id']}"
+                if item['location'] == 'outside':
+                    status = '仅记录区外观测'
+            lines.append(f"- 步骤 {region['step']}，t={_fmt(item['t'])} s，"
+                         f"{identifier} {status}，{location}")
+    for event in events:
+        if event.get('event') == 'people_summary':
+            lines.append(f"- 步骤 {event['step']} 的人员观测流有效帧 {event['frames']}，"
+                         f"拒绝帧 {event['rejected_frames']}。")
+            if not event['frames']:
+                lines.append('- **人员观测不可用，无法判断区内是否有人。**')
+    return lines
+
 
 def _note(notes, key):
     for note in notes or []:
@@ -328,6 +386,7 @@ def summarize(report_path: str, intent_path: str = '', output_path: str = '') ->
     if done and done.get('findings_path'):
         lines.append(f'- 发现物记录：`{done.get("findings_path")}`')
     lines.extend(_visual_target_section(events, spec, done, aborts))
+    lines.extend(_search_target_section(events))
     if len(plans) > 1:
         lines.append('')
         lines.append('## 搜索区域')
@@ -395,6 +454,10 @@ def summarize(report_path: str, intent_path: str = '', output_path: str = '') ->
             detail = f'LCL={_fmt((event.get("altitude_lcl") or {}).get("value_m"))} m'
         elif name == 'search_waypoint':
             detail = f'{event.get("index")}/{event.get("total")}'
+        elif name == 'center_look_aligned':
+            detail = f"已朝向搜索区中心，航向 {event.get('heading_enu_deg')}° ENU"
+        elif name == 'center_look_complete':
+            detail = f"已连续观察 {event.get('seconds')} s"
         elif name == 'scan_dwell':
             detail = f'heading={event.get("heading_enu_deg")}°'
         elif name == 'abort':

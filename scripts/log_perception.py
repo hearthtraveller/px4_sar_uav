@@ -3,6 +3,7 @@ import json
 import time
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from std_msgs.msg import String
 from geometry_msgs.msg import PoseStamped
@@ -22,6 +23,16 @@ class PerceptionLogger(Node):
         self.create_subscription(PoseStamped, '/perception/best', self._on_best, 10)
         self.create_subscription(String, '/perception/best_meta', self._on_best_meta, 10)
         self.create_subscription(String, '/perception/tracks', self._on_tracks, 10)
+        self.create_subscription(String, '/perception/people', self._on_people, 10)
+        self.create_subscription(String, '/perception/detections', self._on_detections, 10)
+
+    def _on_detections(self, msg):
+        print(json.dumps({'wall': round(time.time(), 3), 'topic': 'detections',
+                          'data': _json_or_raw(msg)}, ensure_ascii=False), flush=True)
+
+    def _on_people(self, msg):
+        print(json.dumps({'wall': round(time.time(), 3), 'topic': 'people',
+                          'data': _json_or_raw(msg)}, ensure_ascii=False), flush=True)
 
     def _on_health(self, msg):
         data = _json_or_raw(msg)
@@ -52,7 +63,7 @@ def main():
     node = PerceptionLogger()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()
